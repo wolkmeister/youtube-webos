@@ -20,7 +20,11 @@ Need node "Install Node.js LTS from https://nodejs.org, then reopen PowerShell."
 Need git  "Install Git from https://git-scm.com, then reopen PowerShell."
 
 Write-Host "== Installing dependencies =="
-corepack enable
+if (-not (Get-Command pnpm -ErrorAction SilentlyContinue)) {
+  if (Get-Command corepack -ErrorAction SilentlyContinue) { corepack enable }
+  else { npm install -g pnpm; if ($LASTEXITCODE) { throw "npm install -g pnpm failed" } }
+  $env:Path = [Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [Environment]::GetEnvironmentVariable("Path","User")
+}
 pnpm install
 if ($LASTEXITCODE) { throw "pnpm install failed" }
 
