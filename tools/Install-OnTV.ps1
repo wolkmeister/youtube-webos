@@ -45,11 +45,11 @@ if ($devices -notmatch "(?m)^$Device\b") {
 }
 
 Write-Host "== Building =="
-pnpm build;   if ($LASTEXITCODE) { throw "Build failed" }
-pnpm package; if ($LASTEXITCODE) { throw "Package failed" }
+pnpm run build;   if ($LASTEXITCODE) { throw "Build failed" }
+pnpm run package; if ($LASTEXITCODE) { throw "Package failed" }
 
 Write-Host "== Installing on TV =="
-pnpm deploy;  if ($LASTEXITCODE) { throw "Install failed" }
-pnpm launch
+pnpm run deploy;  if ($LASTEXITCODE) { throw "Install failed" }
+pnpm run launch
 
 Write-Host "Done. YouTube AdFree should now be open on the TV. Yellow button = next video."
