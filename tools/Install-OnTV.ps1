@@ -20,9 +20,10 @@ Need node "Install Node.js LTS from https://nodejs.org, then reopen PowerShell."
 Need git  "Install Git from https://git-scm.com, then reopen PowerShell."
 
 Write-Host "== Installing dependencies =="
-if (-not (Get-Command pnpm -ErrorAction SilentlyContinue)) {
-  if (Get-Command corepack -ErrorAction SilentlyContinue) { corepack enable }
-  else { npm install -g pnpm; if ($LASTEXITCODE) { throw "npm install -g pnpm failed" } }
+# Repo is locked to pnpm 10; pnpm 11+ rejects its build-script config.
+$pnpmVer = if (Get-Command pnpm -ErrorAction SilentlyContinue) { (pnpm --version) } else { "" }
+if ($pnpmVer -notlike "10.*") {
+  npm install -g --allow-scripts=pnpm pnpm@10.33.0; if ($LASTEXITCODE) { throw "npm install -g pnpm@10 failed" }
   $env:Path = [Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [Environment]::GetEnvironmentVariable("Path","User")
 }
 pnpm install
