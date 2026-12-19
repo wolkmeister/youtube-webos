@@ -78,4 +78,7 @@ export interface YTPlayer extends HTMLElement {
   isInline(): boolean;
 
   getVideoStats(): VideoStats;
+
+  /** Plays the next video in the queue / autoplay list. */
+  nextVideo?(): void;
 }

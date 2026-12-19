@@ -7,7 +7,7 @@ import {
   configGetDesc
 } from './config.js';
 import './ui.css';
-import { requireElement } from './player_api/helpers';
+import { requireElement, getPlayer } from './player_api/helpers';
 
 // We handle key events ourselves.
 window.__spatialNavigation__.keyMode = 'NONE';
@@ -186,6 +186,30 @@ function showOptionsPanel(visible) {
 
 window.ytaf_showOptionsPanel = showOptionsPanel;
 
+/**
+ * Skips to the next video in the queue/autoplay list (yellow button).
+ * Tries the player's own nextVideo(); if that isn't available, jumps the
+ * video to its end so YouTube's autoplay takes over.
+ */
+async function skipToNextVideo() {
+  try {
+    const player = await getPlayer();
+    if (typeof player.nextVideo === 'function') {
+      player.nextVideo();
+      console.info('[skip] nextVideo()');
+      return;
+    }
+  } catch (err) {
+    console.warn('[skip] player lookup failed', err);
+  }
+
+  const video = document.querySelector('video');
+  if (video && Number.isFinite(video.duration)) {
+    video.currentTime = Math.max(0, video.duration - 0.1);
+    console.info('[skip] seeked to end');
+  }
+}
+
 const eventHandler = (evt) => {
   console.debug(
     'Key event:',
@@ -204,6 +228,14 @@ const eventHandler = (evt) => {
     if (evt.type === 'keydown') {
       // Toggle visibility.
       showOptionsPanel(!optionsPanelVisible);
+    }
+    return false;
+  } else if (getKeyColor(evt.charCode) === 'yellow') {
+    evt.preventDefault();
+    evt.stopPropagation();
+
+    if (evt.type === 'keydown') {
+      skipToNextVideo();
     }
     return false;
   } else if (getKeyColor(evt.charCode) === 'blue') {
