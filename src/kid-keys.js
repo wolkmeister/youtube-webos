@@ -6,6 +6,7 @@
  */
 import { getYTURL } from './utils';
 import { getPlayer } from './player_api/helpers';
+import { ResolveCommandRegistry } from './app_api';
 
 // Playlist the BLUE key plays through. Manage it from the YouTube app on your phone.
 // Paste the ID from the playlist's share link (the part after "list=").
@@ -105,7 +106,24 @@ function currentVideoId() {
   return m ? m[1] : null;
 }
 
-function navigate(params) {
+/**
+ * Opens a video or playlist inside the running app (no page reload, so no
+ * account picker). Falls back to a full reload if nothing changed after 2.5s.
+ */
+async function navigate(params) {
+  const before = location.href;
+  try {
+    const registry = await ResolveCommandRegistry.getInstance();
+    const watchEndpoint = {};
+    if (params.v) watchEndpoint.videoId = params.v;
+    if (params.list) watchEndpoint.playlistId = params.list;
+    registry.dispatchCommand({ watchEndpoint });
+    await new Promise((r) => setTimeout(r, 2500));
+    if (location.href !== before) return;
+    console.warn('[kid-keys] in-app navigation did nothing, reloading');
+  } catch (err) {
+    console.warn('[kid-keys] in-app navigation failed, reloading', err);
+  }
   const url = getYTURL();
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
   window.location.href = url.toString();

@@ -73,7 +73,7 @@ const configOptions = new Map([
   [
     'autoAccountSelect',
     {
-      default: false,
+      default: true,
       desc: 'Bypass initial account selection on startup'
     }
   ]
