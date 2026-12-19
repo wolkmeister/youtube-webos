@@ -187,22 +187,47 @@ function showOptionsPanel(visible) {
 window.ytaf_showOptionsPanel = showOptionsPanel;
 
 /**
- * Skips to the next video in the queue/autoplay list (yellow button).
- * Tries the player's own nextVideo(); if that isn't available, jumps the
- * video to its end so YouTube's autoplay takes over.
+ * Skips to the next video (yellow button). Tries several methods and checks
+ * that the video actually changed before falling back to the next one.
  */
 async function skipToNextVideo() {
+  let player = null;
   try {
-    const player = await getPlayer();
-    if (typeof player.nextVideo === 'function') {
-      player.nextVideo();
-      console.info('[skip] nextVideo()');
-      return;
-    }
+    player = await getPlayer();
   } catch (err) {
     console.warn('[skip] player lookup failed', err);
   }
+  const currentId = () => {
+    try {
+      return player?.getVideoData?.().video_id || null;
+    } catch {
+      return null;
+    }
+  };
+  const startId = currentId();
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const changed = async () => {
+    await wait(1500);
+    return currentId() !== startId;
+  };
 
+  // 1. Player API
+  if (typeof player?.nextVideo === 'function') {
+    player.nextVideo();
+    if (await changed()) return console.info('[skip] nextVideo() worked');
+  }
+
+  // 2. Media "next track" key, which YouTube's TV UI listens for
+  for (const keyCode of [176, 425]) {
+    for (const type of ['keydown', 'keyup']) {
+      document.dispatchEvent(
+        new KeyboardEvent(type, { keyCode, which: keyCode, bubbles: true })
+      );
+    }
+    if (await changed()) return console.info('[skip] media key', keyCode);
+  }
+
+  // 3. Jump to the end so autoplay / up-next takes over
   const video = document.querySelector('video');
   if (video && Number.isFinite(video.duration)) {
     video.currentTime = Math.max(0, video.duration - 0.1);
