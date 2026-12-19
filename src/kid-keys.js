@@ -38,14 +38,67 @@ function isHomeFeed(r) {
   }
 }
 
+// Recommendations for the video currently playing, from YouTube's "next" response,
+// with the playlist's own items removed. Used by GREEN while inside the playlist.
+let upNext = { videoId: null, ids: [] };
+
+/** Collects videoIds in document order into `out`; skips subtrees under `skipKey`. */
+function orderedIds(node, out, skipKey, depth = 0) {
+  if (!node || typeof node !== 'object' || depth > 40) return;
+  if (Array.isArray(node)) {
+    for (const child of node) orderedIds(child, out, skipKey, depth + 1);
+    return;
+  }
+  if (typeof node.videoId === 'string' && node.videoId.length === 11) {
+    out.push(node.videoId);
+  }
+  for (const key in node) {
+    if (key !== skipKey) orderedIds(node[key], out, skipKey, depth + 1);
+  }
+}
+
+function captureUpNext(r) {
+  const videoId = r?.currentVideoEndpoint?.watchEndpoint?.videoId;
+  if (!videoId) return;
+  const playlistIds = [];
+  // Gather the playlist's items so they can be excluded.
+  (function findPlaylist(node, depth = 0) {
+    if (!node || typeof node !== 'object' || depth > 40) return;
+    for (const key in node) {
+      if (key === 'playlist') orderedIds(node[key], playlistIds);
+      else findPlaylist(node[key], depth + 1);
+    }
+  })(r.contents);
+  const all = [];
+  orderedIds(r.contents, all, 'playlist');
+  const skip = new Set([videoId, ...playlistIds]);
+  const ids = [...new Set(all)].filter((id) => !skip.has(id));
+  upNext = { videoId, ids };
+}
+
 const origParse = JSON.parse;
 JSON.parse = function () {
   const r = origParse.apply(this, arguments);
-  if (r && typeof r === 'object' && isHomeFeed(r)) {
-    collectVideoIds(r);
+  if (r && typeof r === 'object') {
+    if (isHomeFeed(r)) collectVideoIds(r);
+    else if (r.currentVideoEndpoint) captureUpNext(r);
   }
   return r;
 };
+
+/**
+ * GREEN inside the playlist: leave it and play the first recommendation.
+ * Returns false when not in the playlist (or nothing captured), so the caller
+ * uses the normal Up next skip.
+ */
+export function playUpNextOutsidePlaylist() {
+  if (!location.href.includes('list=')) return false;
+  const current = currentVideoId();
+  if (!upNext.ids.length || (current && upNext.videoId !== current)) return false;
+  console.info('[kid-keys] leaving playlist for', upNext.ids[0]);
+  navigate({ v: upNext.ids[0] });
+  return true;
+}
 
 function currentVideoId() {
   const m = location.href.match(/[?&]v=([\w-]{11})/);

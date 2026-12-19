@@ -8,7 +8,11 @@ import {
 } from './config.js';
 import './ui.css';
 import { requireElement, getPlayer } from './player_api/helpers';
-import { playHomeFeedVideo, playNextInPlaylist } from './kid-keys';
+import {
+  playHomeFeedVideo,
+  playNextInPlaylist,
+  playUpNextOutsidePlaylist
+} from './kid-keys';
 
 // We handle key events ourselves.
 window.__spatialNavigation__.keyMode = 'NONE';
@@ -248,7 +252,7 @@ const eventHandler = (evt) => {
   const color = getKeyColor(evt.charCode);
   const actions = {
     red: () => showOptionsPanel(!optionsPanelVisible), // settings menu
-    green: () => skipToNextVideo(), // Up next
+    green: () => playUpNextOutsidePlaylist() || skipToNextVideo(), // Up next
     yellow: () => playHomeFeedVideo(), // random home feed pick
     blue: () => playNextInPlaylist() // curated playlist
   };
