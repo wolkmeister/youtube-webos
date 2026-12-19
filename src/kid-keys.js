@@ -9,7 +9,7 @@ import { getPlayer } from './player_api/helpers';
 
 // Playlist the BLUE key plays through. Manage it from the YouTube app on your phone.
 // Paste the ID from the playlist's share link (the part after "list=").
-export const KIDS_PLAYLIST_ID = 'PASTE_PLAYLIST_ID_HERE';
+export const KIDS_PLAYLIST_ID = 'PLeu7ArAOoINM';
 
 const homeFeedIds = new Set();
 const MAX_HOME_IDS = 300;
