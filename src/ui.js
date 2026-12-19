@@ -8,6 +8,7 @@ import {
 } from './config.js';
 import './ui.css';
 import { requireElement, getPlayer } from './player_api/helpers';
+import { playHomeFeedVideo, playNextInPlaylist } from './kid-keys';
 
 // We handle key events ourselves.
 window.__spatialNavigation__.keyMode = 'NONE';
@@ -88,7 +89,7 @@ function createOptionsPanel() {
     (evt) => {
       console.debug('Options panel key event:', evt.type, evt.charCode);
 
-      if (getKeyColor(evt.charCode) === 'green') {
+      if (getKeyColor(evt.charCode) === 'red') {
         return;
       }
 
@@ -244,33 +245,18 @@ const eventHandler = (evt) => {
     evt.defaultPrevented
   );
 
-  if (getKeyColor(evt.charCode) === 'green') {
-    console.debug('Taking over!');
+  const color = getKeyColor(evt.charCode);
+  const actions = {
+    red: () => showOptionsPanel(!optionsPanelVisible), // settings menu
+    green: () => skipToNextVideo(), // Up next
+    yellow: () => playHomeFeedVideo(), // random home feed pick
+    blue: () => playNextInPlaylist() // curated playlist
+  };
 
+  if (color in actions) {
     evt.preventDefault();
     evt.stopPropagation();
-
-    if (evt.type === 'keydown') {
-      // Toggle visibility.
-      showOptionsPanel(!optionsPanelVisible);
-    }
-    return false;
-  } else if (getKeyColor(evt.charCode) === 'yellow') {
-    evt.preventDefault();
-    evt.stopPropagation();
-
-    if (evt.type === 'keydown') {
-      skipToNextVideo();
-    }
-    return false;
-  } else if (getKeyColor(evt.charCode) === 'blue') {
-    evt.preventDefault();
-    evt.stopPropagation();
-
-    if (evt.type === 'keydown') {
-      // Toggle Audio-Only mode.
-      initAudioOnlyToggle();
-    }
+    if (evt.type === 'keydown') actions[color]();
     return false;
   }
   return true;
@@ -435,8 +421,8 @@ initHideLogo();
 
 setTimeout(() => {
   showNotification(
-    'Press [GREEN] to open YTAF configuration screen',
+    'Press [RED] to open YTAF configuration screen',
     2000,
-    'green'
+    'red'
   );
 });
