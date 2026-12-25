@@ -8,11 +8,7 @@ import {
 } from './config.js';
 import './ui.css';
 import { requireElement, getPlayer } from './player_api/helpers';
-import {
-  playHomeFeedVideo,
-  playNextInPlaylist,
-  playUpNextOutsidePlaylist
-} from './kid-keys';
+import { playHomeFeedVideo, playNextInPlaylist } from './kid-keys';
 
 // We handle key events ourselves.
 window.__spatialNavigation__.keyMode = 'NONE';
@@ -240,6 +236,15 @@ async function skipToNextVideo() {
   }
 }
 
+/** Restarts the current video from the beginning (green button). */
+function restartVideo() {
+  const video = document.querySelector('video');
+  if (!video) return;
+  video.currentTime = 0;
+  if (video.paused) video.play();
+  console.info('[restart] video restarted');
+}
+
 const eventHandler = (evt) => {
   console.debug(
     'Key event:',
@@ -252,7 +257,7 @@ const eventHandler = (evt) => {
   const color = getKeyColor(evt.charCode);
   const actions = {
     red: () => showOptionsPanel(!optionsPanelVisible), // settings menu
-    green: () => playUpNextOutsidePlaylist() || skipToNextVideo(), // Up next
+    green: () => restartVideo(), // start current video over
     yellow: () => playHomeFeedVideo(), // random home feed pick
     blue: () => playNextInPlaylist() // curated playlist
   };
