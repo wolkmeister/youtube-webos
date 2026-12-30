@@ -7,10 +7,8 @@
 import { getYTURL } from './utils';
 import { getPlayer } from './player_api/helpers';
 import { ResolveCommandRegistry } from './app_api';
-
-// Playlist the BLUE key plays through. Manage it from the YouTube app on your phone.
-// Paste the ID from the playlist's share link (the part after "list=").
-export const KIDS_PLAYLIST_ID = 'PLeu7ArAOoINM';
+import { notePicks } from './kid';
+import { KIDS_PLAYLIST_ID } from './kid/playlist.js';
 
 const homeFeedIds = new Set();
 const MAX_HOME_IDS = 300;
@@ -83,6 +81,7 @@ JSON.parse = function () {
   if (r && typeof r === 'object') {
     if (isHomeFeed(r)) collectVideoIds(r);
     else if (r.currentVideoEndpoint) captureUpNext(r);
+    notePicks(r);
   }
   return r;
 };
@@ -95,7 +94,8 @@ JSON.parse = function () {
 export function playUpNextOutsidePlaylist() {
   if (!location.href.includes('list=')) return false;
   const current = currentVideoId();
-  if (!upNext.ids.length || (current && upNext.videoId !== current)) return false;
+  if (!upNext.ids.length || (current && upNext.videoId !== current))
+    return false;
   console.info('[kid-keys] leaving playlist for', upNext.ids[0]);
   navigate({ v: upNext.ids[0] });
   return true;

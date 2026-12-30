@@ -1,3 +1,5 @@
+import { KID_SETTINGS } from './kid/settings.js';
+
 const CONFIG_KEY = 'ytaf-configuration';
 
 const configOptions = new Map([
@@ -76,7 +78,8 @@ const configOptions = new Map([
       default: true,
       desc: 'Bypass initial account selection on startup'
     }
-  ]
+  ],
+  ...KID_SETTINGS.map((s) => [s.key, { default: s.default, desc: s.label }])
 ]);
 
 const defaultConfig = (() => {

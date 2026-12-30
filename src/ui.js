@@ -9,6 +9,7 @@ import {
 import './ui.css';
 import { requireElement, getPlayer } from './player_api/helpers';
 import { playHomeFeedVideo, playNextInPlaylist } from './kid-keys';
+import { beforeVideo, openKidMenu } from './kid';
 
 // We handle key events ourselves.
 window.__spatialNavigation__.keyMode = 'NONE';
@@ -122,6 +123,15 @@ function createOptionsPanel() {
   const elmHeading = document.createElement('h1');
   elmHeading.textContent = 'webOS YouTube Extended';
   elmContainer.appendChild(elmHeading);
+
+  const elmKids = document.createElement('button');
+  elmKids.className = 'ytaf-ui-kids';
+  elmKids.textContent = 'Kids menu: Down button, previews and puzzles';
+  elmKids.addEventListener('click', () => {
+    showOptionsPanel(false);
+    openKidMenu();
+  });
+  elmContainer.appendChild(elmKids);
 
   elmContainer.appendChild(createConfigCheckbox('enableAdBlock'));
   elmContainer.appendChild(createConfigCheckbox('upgradeThumbnails'));
@@ -258,8 +268,8 @@ const eventHandler = (evt) => {
   const actions = {
     red: () => showOptionsPanel(!optionsPanelVisible), // settings menu
     green: () => restartVideo(), // start current video over
-    yellow: () => playHomeFeedVideo(), // random home feed pick
-    blue: () => playNextInPlaylist() // curated playlist
+    yellow: () => beforeVideo(playHomeFeedVideo), // random home feed pick
+    blue: () => beforeVideo(playNextInPlaylist) // curated playlist
   };
 
   if (color in actions) {

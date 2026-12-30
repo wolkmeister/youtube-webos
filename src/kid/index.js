@@ -1,0 +1,331 @@
+/**
+ * Ties the kids features to the YouTube app: the Down button that picks the
+ * next video, its previews, the color puzzles, and the kids menu.
+ */
+import { configRead } from '../config.js';
+import { ResolveCommandRegistry } from '../app_api';
+import { getPlayer } from '../player_api/helpers';
+import { Flow } from './flow.js';
+import { KidMenu } from './menu.js';
+import { PickStore } from './picks.js';
+import { addResult, emptyProgress, readProgress } from './progress.js';
+import { makePuzzle } from './puzzles.js';
+import { KidView } from './view.js';
+import { KIDS_PLAYLIST_ID } from './playlist.js';
+
+const PROGRESS_KEY = 'ytaf-kid-progress';
+const PLAYLIST_KEY = 'ytaf-kid-playlist';
+const PLAYLIST_WAIT = 8000;
+/** After a puzzle, extra presses of a color button do nothing for a moment. */
+const COLOR_REST = 3000;
+/** Holding Down moves on at a pace that lets each picture show. */
+const REPEAT_REST = 350;
+
+const storage = window.localStorage;
+const store = new PickStore(KIDS_PLAYLIST_ID);
+let progress = readProgress(storage.getItem(PROGRESS_KEY));
+
+try {
+  const saved = JSON.parse(storage.getItem(PLAYLIST_KEY) ?? 'null');
+  if (saved?.id === KIDS_PLAYLIST_ID && Array.isArray(saved.videos)) {
+    store.setPlaylist(saved.videos);
+  }
+} catch {
+  // It loads again the next time the playlist opens.
+}
+
+let playlistLoaded = null;
+
+/** Called with every response that the app parses. */
+export function notePicks(response) {
+  try {
+    if (!store.note(response)) return;
+    storage.setItem(
+      PLAYLIST_KEY,
+      JSON.stringify({ id: KIDS_PLAYLIST_ID, videos: store.playlist })
+    );
+    playlistLoaded?.();
+  } catch (err) {
+    console.warn('[kid] could not read a video list', err);
+  }
+}
+
+/** YouTube's own player object, once it exists. */
+let yt = null;
+const videoElement = () => document.querySelector('video');
+
+const onWatchPage = () => /[#/]watch\b/.test(location.hash);
+
+function idInAddress() {
+  const m = location.hash.match(/[?&]v=([\w-]{11})/);
+  return m ? m[1] : null;
+}
+
+const player = {
+  id() {
+    if (!onWatchPage()) return null;
+    try {
+      return yt?.getVideoData().video_id ?? idInAddress();
+    } catch {
+      return idInAddress();
+    }
+  },
+  time: () => videoElement()?.currentTime ?? 0,
+  duration: () => videoElement()?.duration ?? NaN,
+  isPlaying() {
+    const video = videoElement();
+    return !!video && !video.paused && !video.ended;
+  },
+  pause: () => videoElement()?.pause(),
+  resume() {
+    // Older versions return nothing from play().
+    videoElement()
+      ?.play()
+      ?.catch?.((err) => console.warn('[kid] could not play', err));
+  },
+  seek(time) {
+    const video = videoElement();
+    if (video) video.currentTime = time;
+  }
+};
+
+async function open(endpoint) {
+  try {
+    const registry = await ResolveCommandRegistry.getInstance();
+    registry.dispatchCommand({ watchEndpoint: endpoint });
+  } catch (err) {
+    console.warn('[kid] could not open a video', err);
+  }
+}
+
+/** Set when a video from the BLUE key ends, to stay with that playlist. */
+let stayInPlaylist = false;
+let playlistTried = false;
+
+const source = () => (stayInPlaylist ? 'playlist' : configRead('kidSource'));
+
+function nextPick(currentId) {
+  const from = source();
+  // A mix needs the playlist too, so read it before the first pick.
+  if (from === 'mix' && !store.playlist.length && !playlistTried) return null;
+  return store.next(from, currentId);
+}
+
+/** The kids playlist is listed only by its own page, so open it to read it. */
+function loadPlaylist(moved) {
+  const from = source();
+  if (from === 'feed') return Promise.resolve(false);
+  playlistTried = true;
+  return new Promise((resolve) => {
+    const done = (found) => {
+      clearTimeout(timer);
+      playlistLoaded = null;
+      resolve(found || from === 'mix');
+    };
+    const timer = setTimeout(() => done(false), PLAYLIST_WAIT);
+    playlistLoaded = () => done(true);
+    moved();
+    open({ playlistId: KIDS_PLAYLIST_ID });
+  });
+}
+
+const view = new KidView({
+  ok: () => flow.ok(),
+  down: () => flow.down(),
+  color: (name) => answer(name)
+});
+
+const flow = new Flow({
+  setTimeout: (fn, ms) => window.setTimeout(fn, ms),
+  clearTimeout: (id) => window.clearTimeout(id),
+  config: configRead,
+  player,
+  view,
+  play: (pick) =>
+    open(
+      pick.list
+        ? { videoId: pick.id, playlistId: pick.list }
+        : { videoId: pick.id }
+    ),
+  nextPick,
+  loadMore: loadPlaylist,
+  makePuzzle: () => makePuzzle(configRead('kidPuzzleLevel') || progress.level),
+  record(firstTry) {
+    progress = addResult(progress, firstTry, !configRead('kidPuzzleLevel'));
+    storage.setItem(PROGRESS_KEY, JSON.stringify(progress));
+  }
+});
+
+const menu = new KidMenu({
+  progress: () => progress,
+  reset() {
+    progress = emptyProgress();
+    storage.setItem(PROGRESS_KEY, JSON.stringify(progress));
+  },
+  tryPuzzle: () => flow.tryPuzzle()
+});
+
+export const openKidMenu = () => menu.show();
+
+/** Runs `start`, after a puzzle when one is due. For the other video keys. */
+export const beforeVideo = (start) => flow.gate(start);
+
+let colorsRestUntil = 0;
+
+function answer(color) {
+  flow.answer(color);
+  colorsRestUntil = Date.now() + COLOR_REST;
+}
+
+const KEYS = {
+  13: 'ok',
+  37: 'left',
+  38: 'up',
+  39: 'right',
+  40: 'down',
+  8: 'back',
+  27: 'back',
+  461: 'back',
+  403: 'red',
+  404: 'green',
+  405: 'yellow',
+  406: 'blue'
+};
+const COLOR_NAMES = ['red', 'green', 'yellow', 'blue'];
+
+const isTyping = () =>
+  /^(?:INPUT|TEXTAREA)$/.test(document.activeElement?.tagName ?? '');
+
+/** @returns {boolean} true when the press was ours */
+function press(name, evt) {
+  if (menu.visible) {
+    if (name === 'red') menu.hide();
+    else if (name) menu.key(name);
+    return true;
+  }
+
+  const isColor = COLOR_NAMES.includes(name);
+
+  if (flow.state === 'puzzle') {
+    if (isColor) answer(name);
+    else if (name === 'left') view.move(-1);
+    else if (name === 'right') view.move(1);
+    else if (name === 'ok' && view.focusedColor) answer(view.focusedColor);
+    else if (name === 'back') return flow.cancel();
+    return true;
+  }
+
+  if (isColor && Date.now() < colorsRestUntil) return true;
+
+  if (flow.active) {
+    if (name === 'down') moveOn(() => flow.down(), evt);
+    else if (name === 'up') moveOn(() => flow.up(), evt);
+    else if (name === 'ok') flow.ok();
+    else if (name === 'back') return flow.cancel();
+    else if (name === 'red') {
+      flow.cancel();
+      return false;
+    }
+    return true;
+  }
+
+  if (name !== 'down' || isTyping()) return false;
+  const where = configRead('kidDown');
+  if (where === 'all' || (where === 'watch' && onWatchPage())) {
+    stayInPlaylist = false;
+    moveOn(() => flow.open(), evt);
+    return true;
+  }
+  return false;
+}
+
+let lastMove = 0;
+
+function moveOn(act, evt) {
+  const now = Date.now();
+  if (evt.repeat && now - lastMove < REPEAT_REST) return;
+  lastMove = now;
+  act();
+}
+
+const held = new Set();
+
+function optionsPanelOpen() {
+  const panel = document.querySelector('.ytaf-ui-container');
+  return !!panel && panel.style.display !== 'none';
+}
+
+function onKey(evt) {
+  const code = evt.keyCode || evt.charCode;
+  // The TV reports its color buttons through charCode.
+  const name = KEYS[evt.charCode] ?? KEYS[evt.keyCode];
+  let ours;
+
+  if (evt.type === 'keydown') {
+    if (optionsPanelOpen()) return;
+    // YouTube makes an "OK" out of each click of the Magic Remote. The click
+    // itself already reached our buttons.
+    const fromClick = name === 'ok' && !(evt instanceof KeyboardEvent);
+    ours = fromClick ? menu.visible || flow.active : press(name, evt);
+    if (ours) held.add(code);
+    else held.delete(code);
+  } else {
+    ours = held.has(code);
+    if (evt.type === 'keyup') held.delete(code);
+  }
+
+  if (!ours) return;
+  evt.preventDefault();
+  evt.stopPropagation();
+  evt.stopImmediatePropagation();
+}
+
+for (const type of ['keydown', 'keypress', 'keyup']) {
+  window.addEventListener(type, onKey, true);
+}
+
+// Media events don't bubble, so listen on the way down. This also keeps
+// working if YouTube swaps its video element.
+document.addEventListener(
+  'playing',
+  (evt) => {
+    if (evt.target !== videoElement()) return;
+    if (flow.active || onWatchPage()) flow.playing();
+  },
+  true
+);
+
+function ended() {
+  if (flow.active || menu.visible || !onWatchPage()) return;
+  if (configRead('kidDown') === 'off' || !configRead('kidAtEnd')) return;
+  stayInPlaylist = location.hash.includes(`list=${KIDS_PLAYLIST_ID}`);
+  if (configRead('kidSource') !== 'feed') stayInPlaylist = false;
+  flow.open(true);
+}
+
+document.addEventListener('ended', ended, true);
+document.addEventListener(
+  'timeupdate',
+  (evt) => {
+    const video = evt.target;
+    if (video !== videoElement() || video.paused || video.seeking) return;
+    if (flow.active) {
+      // The first 'playing' can come before YouTube says which video it is.
+      if (flow.state !== 'preview') flow.playing();
+      return;
+    }
+    // Stepping in just before the end keeps YouTube's autoplay from starting.
+    if (video.duration > 10 && video.duration - video.currentTime < 0.6) {
+      ended();
+    }
+  },
+  true
+);
+
+window.addEventListener('hashchange', () => {
+  if (!onWatchPage()) flow.left();
+});
+
+getPlayer().then((found) => {
+  yt = found;
+});
