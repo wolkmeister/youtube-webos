@@ -226,8 +226,8 @@
 
 .ytaf-kid-row {
   position: relative;
-  height: 6vh;
-  line-height: 6vh;
+  height: 5.2vh;
+  line-height: 5.2vh;
   padding: 0 1.5vw;
   border-radius: 1vh;
   cursor: pointer;
@@ -243,6 +243,21 @@
   position: absolute;
   right: 1.5vw;
   top: 0;
+}
+
+.ytaf-kid-lesson {
+  display: none;
+  padding-top: 8vh;
+  text-align: center;
+  font-size: 4.4vh;
+}
+
+.ytaf-kid-swatch {
+  width: 24vw;
+  height: 18vh;
+  margin: 0 auto 6vh;
+  border-radius: 3vh;
+  border: 0.8vh solid rgba(255, 255, 255, 0.85);
 }
 
 .ytaf-kid-menu-foot {

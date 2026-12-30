@@ -107,7 +107,13 @@ const nextResponse = (videoId, list) => ({
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Opens the page with the script in it. `speed` shortens every wait. */
-async function openTv({ config = {}, saved = {}, start = 7, speed = 50 } = {}) {
+async function openTv({
+  config = {},
+  saved = {},
+  start = 7,
+  speed = 50,
+  where = 'charCode'
+} = {}) {
   const problems = [];
   const virtualConsole = new VirtualConsole();
   virtualConsole.on('jsdomError', (e) => problems.push(e));
@@ -196,7 +202,8 @@ async function openTv({ config = {}, saved = {}, start = 7, speed = 50 } = {}) {
     key(code, type = 'keydown', extra = {}) {
       const evt = new window.KeyboardEvent(type, {
         keyCode: code,
-        charCode: code > 400 && code < 407 ? code : 0,
+        // Where the TV puts the code of a color button differs. See `where`.
+        charCode: code > 400 && code < 407 && where !== 'keyCode' ? code : 0,
         bubbles: true,
         cancelable: true,
         ...extra
@@ -210,6 +217,8 @@ async function openTv({ config = {}, saved = {}, start = 7, speed = 50 } = {}) {
     },
     mode: () =>
       document.querySelector('.ytaf-kid')?.getAttribute('data-mode') ?? 'off',
+    menuOpen: () =>
+      document.querySelector('.ytaf-kid-menu')?.style.display === 'block',
     title: () => document.querySelector('.ytaf-kid-title').textContent,
     art: () =>
       document
@@ -369,12 +378,10 @@ test('the color puzzle takes the color keys, then gives them back', async () => 
     'extra presses right after a puzzle do nothing'
   );
   assert.equal(tv.commands.length, before);
+  assert.ok(!tv.menuOpen());
   await sleep(120);
   tv.press(RED);
-  assert.equal(
-    tv.document.querySelector('.ytaf-ui-container').style.display,
-    'block'
-  );
+  assert.ok(tv.menuOpen());
   const saved = JSON.parse(tv.window.localStorage.getItem('ytaf-kid-progress'));
   assert.deepEqual(saved, { level: 1, recent: [false], solved: 1, first: 0 });
   assert.deepEqual(tv.problems, []);
@@ -488,9 +495,138 @@ test('half-watched videos start over from any screen, and the menu can stop that
   off.close();
 });
 
-test('the kids menu opens from the settings and changes every row', async () => {
+test('red opens the kids menu, wherever the TV puts its code', async () => {
+  for (const where of ['charCode', 'keyCode']) {
+    // eslint-disable-next-line no-await-in-loop -- one page at a time
+    const tv = await openTv({ where });
+    tv.press(RED);
+    assert.ok(tv.menuOpen(), where);
+    assert.deepEqual(tv.reached, [], 'YouTube never sees it');
+    // eslint-disable-next-line no-await-in-loop -- lets the clock move on
+    await sleep(10);
+    tv.press(RED);
+    assert.ok(!tv.menuOpen(), 'and closes it');
+    tv.close();
+  }
+});
+
+test('red opens it from a picture too, and at home', async () => {
+  const tv = await openTv();
+  tv.press(DOWN);
+  tv.press(RED);
+  assert.equal(tv.mode(), 'off');
+  assert.ok(tv.menuOpen());
+  tv.close();
+  const home = await openTv({ start: 0 });
+  home.press(RED);
+  assert.ok(home.menuOpen());
+  home.close();
+});
+
+test('one press that the TV reports twice does not open and close it', async () => {
+  const tv = await openTv({ speed: 1 });
+  tv.press(RED);
+  tv.press(RED);
+  assert.ok(tv.menuOpen());
+  tv.close();
+});
+
+test('with a red that nobody knows, the menu still opens and learns it', async () => {
+  const STRANGE = { red: 1009, green: 1010, yellow: 1011, blue: 1012 };
+  const tv = await openTv({ config: { kidPuzzleEvery: 1 } });
+  tv.press(STRANGE.red);
+  assert.ok(!tv.menuOpen(), 'this is what happened on the real TV');
+  assert.deepEqual(tv.reached, [STRANGE.red]);
+
+  tv.press(DOWN);
+  tv.press(LEFT);
+  tv.press(LEFT);
+  assert.ok(!tv.menuOpen());
+  tv.press(LEFT);
+  assert.ok(tv.menuOpen(), 'Down, then Left three times');
+  assert.equal(tv.mode(), 'off');
+  assert.equal(tv.state.id, id(7), 'the video from before stays');
+
+  for (let i = 0; i < 9; i++) tv.press(DOWN);
+  tv.press(OK);
+  const text = () => tv.document.querySelector('.ytaf-kid-lesson').textContent;
+  assert.match(text(), /red button/);
+  tv.press(STRANGE.red);
+  assert.match(text(), /green button/);
+  tv.press(STRANGE.red);
+  assert.match(text(), /green button/, 'the same button twice is refused');
+  tv.press(DOWN);
+  assert.match(text(), /green button/, 'an arrow can not be a color');
+  tv.press(STRANGE.green);
+  tv.press(STRANGE.yellow);
+  tv.press(STRANGE.blue);
+  assert.equal(
+    tv.document.querySelector('.ytaf-kid-lesson').style.display,
+    'none'
+  );
+  const saved = tv.window.localStorage.getItem('ytaf-kid-buttons');
+  assert.equal(JSON.parse(saved)[STRANGE.red], 'red');
+
+  await sleep(10);
+  tv.press(STRANGE.red);
+  assert.ok(!tv.menuOpen(), 'red now closes the menu');
+  tv.press(DOWN);
+  tv.press(OK);
+  await tv.until(() => tv.mode() === 'puzzle');
+  tv.press(STRANGE[answerOf(tv)]);
+  await tv.until(() => tv.mode() === 'off');
+  tv.close();
+
+  const again = await openTv({
+    saved: { 'ytaf-kid-buttons': JSON.parse(saved) }
+  });
+  again.press(STRANGE.red);
+  assert.ok(again.menuOpen(), 'and it is remembered');
+  again.close();
+});
+
+test('the other set of codes answers puzzles', async () => {
+  const other = { green: 172, yellow: 170, blue: 191 };
+  const tv = await openTv({ config: { kidPuzzleEvery: 1 } });
+  for (let round = 0; round < 6; round++) {
+    tv.press(DOWN);
+    tv.press(OK);
+    // eslint-disable-next-line no-await-in-loop -- one puzzle after another
+    await tv.until(() => tv.mode() === 'puzzle');
+    tv.press(other[answerOf(tv)] ?? RED);
+    // eslint-disable-next-line no-await-in-loop -- one puzzle after another
+    await tv.until(() => tv.mode() === 'off');
+  }
+  const saved = JSON.parse(tv.window.localStorage.getItem('ytaf-kid-progress'));
+  assert.equal(saved.solved, 6, 'every puzzle was answered');
+  tv.close();
+});
+
+test('with Down off, Up and Down in turn open the menu', async () => {
+  const tv = await openTv({ config: { kidDown: 'off' } });
+  for (const key of [UP, DOWN, UP, DOWN, UP]) tv.press(key);
+  assert.ok(!tv.menuOpen());
+  tv.press(DOWN);
+  assert.ok(tv.menuOpen());
+  tv.close();
+});
+
+test('the kids menu leads to the settings and back, and changes every row', async () => {
   const tv = await openTv();
   tv.press(RED);
+  const settings = tv.document.querySelector('.ytaf-ui-container');
+  for (let i = 0; i < 10; i++) tv.press(DOWN);
+  tv.press(OK);
+  assert.ok(!tv.menuOpen());
+  assert.equal(settings.style.display, 'block');
+  await sleep(10);
+  tv.press(RED);
+  assert.equal(settings.style.display, 'none', 'red closes the settings');
+  await sleep(10);
+  tv.press(RED);
+  assert.ok(tv.menuOpen());
+  tv.press(BACK);
+  tv.window.ytaf_showOptionsPanel(true);
   tv.document.querySelector('.ytaf-ui-kids').click();
   const menu = tv.document.querySelector('.ytaf-kid-menu');
   assert.equal(menu.style.display, 'block');
@@ -499,7 +635,7 @@ test('the kids menu opens from the settings and changes every row', async () => 
     'none'
   );
   const rows = [...menu.querySelectorAll('.ytaf-kid-row')];
-  assert.equal(rows.length, 10);
+  assert.equal(rows.length, 12);
   const value = (i) => rows[i].querySelector('.ytaf-kid-value').textContent;
   for (let i = 0; i < 8; i++) {
     const old = value(i);
@@ -529,7 +665,6 @@ test('the kids menu opens from the settings and changes every row', async () => 
 
   await sleep(120);
   tv.press(RED);
-  tv.document.querySelector('.ytaf-ui-kids').click();
   assert.match(menu.lastChild.textContent, /1 solved, 1 on the first press/);
   tv.press(UP);
   tv.press(OK);

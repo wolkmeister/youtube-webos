@@ -1,7 +1,7 @@
 # Kids features
 
 This branch adds a video picker for the Down button, color puzzles, and a kids
-menu. It builds on the color keys from `skip-button`: red opens the settings,
+menu. It builds on the color keys from `skip-button`: red opens the kids menu,
 green restarts the video, yellow plays something from the home screen, and blue
 plays the kids playlist.
 
@@ -22,9 +22,17 @@ plays the kids playlist.
 
 ## Kids menu
 
-Press red, then OK on "Kids menu". Every time and rule above is a row there: where
-Down works, where the videos come from, how long the picture and the preview last,
-how often a puzzle comes, and which level it uses.
+Red opens it. So does Down during a video, then Left three times, which works on a
+remote whose red button isn't recognized. With Down turned off, press Up and Down in
+turn, three times each.
+
+Every time and rule above is a row there: where Down works, where the videos come
+from, how long the picture and the preview last, how often a puzzle comes, and which
+level it uses. "Ads, SponsorBlock and other settings" opens the app's own settings.
+
+"Set up the color buttons" asks for each color in turn, shows the code that the TV
+sent, and remembers it for the menu and the puzzles. TVs and remotes send different
+codes, and one known set has no code on record for red.
 
 "On every screen" gives Down to the picker on YouTube's own screens too, so moving
 down in their lists stops working until the setting is changed back.
@@ -48,17 +56,18 @@ alone, and a puzzle is used only when that gives one answer.
 
 ## Files
 
-| File                  | What it holds                                      |
-| --------------------- | -------------------------------------------------- |
-| `src/kid/index.js`    | Keys, player and storage, wired to the parts below |
-| `src/kid/flow.js`     | The steps from a press of Down to a playing video  |
-| `src/kid/picks.js`    | Reads videos out of the lists that YouTube loads   |
-| `src/kid/puzzles.js`  | Makes the puzzles and solves them again as a check |
-| `src/kid/progress.js` | Decides the level                                  |
-| `src/kid/settings.js` | The rows of the menu and their values              |
-| `src/kid/view.js`     | Draws the pictures, previews and puzzles           |
-| `src/kid/menu.js`     | The kids menu                                      |
-| `src/kid/playlist.js` | The id of the kids playlist                        |
+| File                  | What it holds                                       |
+| --------------------- | --------------------------------------------------- |
+| `src/kid/index.js`    | Keys, player and storage, wired to the parts below  |
+| `src/kid/flow.js`     | The steps from a press of Down to a playing video   |
+| `src/kid/keys.js`     | Tells which color button was pressed, on any remote |
+| `src/kid/picks.js`    | Reads videos out of the lists that YouTube loads    |
+| `src/kid/puzzles.js`  | Makes the puzzles and solves them again as a check  |
+| `src/kid/progress.js` | Decides the level                                   |
+| `src/kid/settings.js` | The rows of the menu and their values               |
+| `src/kid/view.js`     | Draws the pictures, previews and puzzles            |
+| `src/kid/menu.js`     | The kids menu                                       |
+| `src/kid/playlist.js` | The id of the kids playlist                         |
 
 ## Tests
 

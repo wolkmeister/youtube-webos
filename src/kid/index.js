@@ -6,6 +6,7 @@ import { configRead } from '../config.js';
 import { ResolveCommandRegistry } from '../app_api';
 import { getPlayer } from '../player_api/helpers';
 import { Flow } from './flow.js';
+import { COLOR_NAMES, codeOf, colorOf, loadButtons } from './keys.js';
 import { KidMenu } from './menu.js';
 import { PickStore } from './picks.js';
 import { addResult, emptyProgress, readProgress } from './progress.js';
@@ -162,10 +163,14 @@ const menu = new KidMenu({
     progress = emptyProgress();
     storage.setItem(PROGRESS_KEY, JSON.stringify(progress));
   },
-  tryPuzzle: () => flow.tryPuzzle()
+  tryPuzzle: () => flow.tryPuzzle(),
+  settings: () => window.ytaf_showOptionsPanel(true)
 });
 
-export const openKidMenu = () => menu.show();
+export function openKidMenu() {
+  combo.count = 0;
+  menu.show();
+}
 
 /** Runs `start`, after a puzzle when one is due. For the other video keys. */
 export const beforeVideo = (start) => flow.gate(start);
@@ -185,21 +190,45 @@ const KEYS = {
   40: 'down',
   8: 'back',
   27: 'back',
-  461: 'back',
-  403: 'red',
-  404: 'green',
-  405: 'yellow',
-  406: 'blue'
+  461: 'back'
 };
-const COLOR_NAMES = ['red', 'green', 'yellow', 'blue'];
+
+loadButtons();
+
+/** Presses in a row, for opening the kids menu without the red button. */
+const combo = { name: '', count: 0, at: 0 };
+const COMBO_GAP = 1500;
+
+function inARow(name, isNext) {
+  const now = Date.now();
+  combo.count = isNext && now - combo.at < COMBO_GAP ? combo.count + 1 : 1;
+  combo.name = name;
+  combo.at = now;
+  return combo.count;
+}
+
+let lastRed = 0;
+
+/** Red opens the kids menu, once per press even if the TV reports it twice. */
+function red() {
+  const now = Date.now();
+  if (now - lastRed < 150) return;
+  lastRed = now;
+  if (menu.visible) menu.hide();
+  else openKidMenu();
+}
 
 const isTyping = () =>
   /^(?:INPUT|TEXTAREA)$/.test(document.activeElement?.tagName ?? '');
 
 /** @returns {boolean} true when the press was ours */
 function press(name, evt) {
+  if (menu.learning) {
+    if (!evt.repeat) menu.learn(name, codeOf(evt));
+    return true;
+  }
   if (menu.visible) {
-    if (name === 'red') menu.hide();
+    if (name === 'red') red();
     else if (name) menu.key(name);
     return true;
   }
@@ -224,13 +253,32 @@ function press(name, evt) {
     else if (name === 'back') return flow.cancel();
     else if (name === 'red') {
       flow.cancel();
-      return false;
+      red();
+    } else if (name === 'left' && !evt.repeat) {
+      if (inARow('left', combo.name === 'left') >= 3) {
+        flow.cancel();
+        openKidMenu();
+      }
     }
     return true;
   }
 
-  if (name !== 'down' || isTyping()) return false;
+  if (name === 'red') {
+    red();
+    return true;
+  }
+
   const where = configRead('kidDown');
+  if (where === 'off' && (name === 'up' || name === 'down') && !evt.repeat) {
+    // Down belongs to YouTube, so watch for Up, Down, Up, Down, Up, Down.
+    const turned = combo.name === (name === 'up' ? 'down' : 'up');
+    if (inARow(name, turned) >= 6) {
+      openKidMenu();
+      return true;
+    }
+  }
+
+  if (name !== 'down' || isTyping()) return false;
   if (where === 'all' || (where === 'watch' && onWatchPage())) {
     stayInPlaylist = false;
     moveOn(() => flow.open(), evt);
@@ -257,8 +305,8 @@ function optionsPanelOpen() {
 
 function onKey(evt) {
   const code = evt.keyCode || evt.charCode;
-  // The TV reports its color buttons through charCode.
-  const name = KEYS[evt.charCode] ?? KEYS[evt.keyCode];
+  const name =
+    colorOf(evt, flow.state === 'puzzle' || menu.visible) ?? KEYS[evt.keyCode];
   let ours;
 
   if (evt.type === 'keydown') {
