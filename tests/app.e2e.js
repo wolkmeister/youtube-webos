@@ -2,9 +2,11 @@
  * Runs the whole user script against a stand-in for YouTube's TV page.
  * It needs two tools that this repo doesn't install:
  *   TOOLS=/folder/with/node_modules node --test tests/app.e2e.js
- * where that folder has jsdom and esbuild.
+ * where that folder has jsdom and esbuild. Add BUILT=1 to test the script that
+ * `pnpm run build` made, the same one the TV gets.
  */
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
@@ -12,29 +14,46 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const need = createRequire(path.join(process.env.TOOLS ?? root, 'x.js'));
-const { build } = need('esbuild');
 const { JSDOM, VirtualConsole } = need('jsdom');
 
 const LIST = 'PLeu7ArAOoINM';
 const id = (n) => `video${String(n).padStart(6, '0')}`;
 
-const bundle = await build({
-  entryPoints: [path.join(root, 'src/userScript.ts')],
-  bundle: true,
-  write: false,
-  outdir: '/out',
-  format: 'esm',
-  logLevel: 'error',
-  define: { __YTAF_VERSION__: '"test"' },
-  alias: Object.fromEntries(
-    ['whatwg-fetch', 'tiny-sha256', 'which-builtin-type'].map((name) => [
-      name,
-      path.join(root, 'tests/stub.js')
-    ])
-  )
-});
-const script = bundle.outputFiles.find((f) => f.path.endsWith('.js')).text;
-const styles = bundle.outputFiles.find((f) => f.path.endsWith('.css')).text;
+/** Bundles the source, without the steps that are only for old TVs. */
+async function bundleSource() {
+  const { build } = need('esbuild');
+  const bundle = await build({
+    entryPoints: [path.join(root, 'src/userScript.ts')],
+    bundle: true,
+    write: false,
+    outdir: '/out',
+    format: 'esm',
+    logLevel: 'error',
+    define: { __YTAF_VERSION__: '"test"' },
+    alias: Object.fromEntries(
+      ['whatwg-fetch', 'tiny-sha256', 'which-builtin-type'].map((name) => [
+        name,
+        path.join(root, 'tests/stub.js')
+      ])
+    )
+  });
+  const text = (ext) =>
+    bundle.outputFiles.find((f) => f.path.endsWith(ext)).text;
+  return {
+    script: `(async () => { ${text('.js')} })().catch((e) => console.error(e));`,
+    styles: text('.css')
+  };
+}
+
+const { script, styles } = process.env.BUILT
+  ? {
+      script: await readFile(
+        path.join(root, 'dist/webOSUserScripts/userScript.js'),
+        'utf8'
+      ),
+      styles: ''
+    }
+  : await bundleSource();
 
 const tile = (n) => ({
   tileRenderer: {
@@ -131,7 +150,9 @@ async function openTv({ config = {}, saved = {}, start = 7, speed = 50 } = {}) {
     duration: { get: () => state.duration },
     currentTime: {
       get: () => state.time,
-      set: (t) => (state.time = t)
+      set(t) {
+        state.time = t;
+      }
     }
   });
   const fire = (type) => video.dispatchEvent(new window.Event(type));
@@ -216,7 +237,7 @@ async function openTv({ config = {}, saved = {}, start = 7, speed = 50 } = {}) {
   };
   window._yttv = { App };
 
-  window.eval(`(async () => { ${script} })().catch((e) => console.error(e));`);
+  window.eval(script);
   const sheet = document.createElement('style');
   sheet.textContent = styles;
   document.head.appendChild(sheet);
