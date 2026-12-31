@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import test from 'node:test';
 import vm from 'node:vm';
-import { clean, evaluate, writeScript } from '../tools/kid-settings.js';
+import { clean, evaluate, merge, writeScript } from '../tools/kid-settings.js';
 
 /** A stand-in for the TV's inspector: a page list and one tiny web socket. */
 async function inspector(run) {
@@ -119,4 +119,40 @@ test('talks to the YouTube page through the inspector', async () => {
 
 test('gives up in time when no app answers', async () => {
   await assert.rejects(evaluate(9, '1', 600), /in time/);
+});
+
+test('the favorites that began first survive an erase, on the way out and back', () => {
+  const key = 'ytaf-kid-likes';
+  const list = (since, n) =>
+    JSON.stringify({ since, videos: Array(n).fill(1) });
+  const old = list(100, 9);
+  const young = list(900, 1);
+
+  const erased = page({ [key]: young });
+  assert.equal(erased.run(writeScript({ [key]: old })), '1');
+  assert.equal(erased.kept.get(key), old);
+  const grown = page({ [key]: list(100, 12) });
+  assert.equal(grown.run(writeScript({ [key]: old })), '0', 'the same list');
+  const odd = page({ [key]: 'not a list' });
+  assert.equal(odd.run(writeScript({ [key]: old })), '1');
+
+  assert.equal(
+    merge({ [key]: young, 'ytaf-a': '2' }, { [key]: old })[key],
+    old
+  );
+  assert.equal(merge({ 'ytaf-a': '2' }, { [key]: old })[key], old);
+  assert.equal(merge({ [key]: old }, { [key]: young })[key], old);
+  assert.equal(
+    merge({ [key]: list(100, 12) }, { [key]: old })[key],
+    list(100, 12)
+  );
+  assert.deepEqual(merge({ 'ytaf-a': '2' }, undefined), { 'ytaf-a': '2' });
+});
+
+test('odd line marks in a title do not break the script', () => {
+  const script = writeScript({ 'ytaf-a': 'x\u2028y\u2029z' });
+  assert.ok(!/[\u2028\u2029]/.test(script));
+  const tv = page({});
+  tv.run(script);
+  assert.equal(tv.kept.get('ytaf-a'), 'x\u2028y\u2029z');
 });

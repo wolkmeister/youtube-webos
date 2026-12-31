@@ -25,3 +25,7 @@ export function svg(tag, attrs, parent) {
 export function empty(node) {
   while (node.firstChild) node.removeChild(node.firstChild);
 }
+
+/** In a 100 by 100 box. */
+export const HEART =
+  'M50 93C18 68 5 51 5 33 5 18 16 8 29 8c9 0 17 5 21 13C54 13 62 8 71 8c13 0 24 10 24 25 0 18-13 35-45 60Z';

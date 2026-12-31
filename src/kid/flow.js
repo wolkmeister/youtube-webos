@@ -98,12 +98,16 @@ export class Flow {
     if (this.state === 'puzzle') return;
     this.#clear();
     const token = this.#token;
+    if (this.state === 'row') this.#env.passedOver(this.#row);
     this.state = 'waiting';
     const { player, view } = this.#env;
     if (!this.#over) player.pause();
     if (this.#row.length) this.#passedRows.push(this.#row);
 
-    const few = () => this.#env.nextFew(this.#from?.id ?? null, IN_A_ROW);
+    const shown = [];
+    for (const past of this.#passedRows) shown.push(...past.map((p) => p.id));
+    const few = () =>
+      this.#env.nextFew(this.#from?.id ?? null, IN_A_ROW, shown);
     let row = few();
     if (!row.length) {
       const more = await this.#env.loadMore(() => {
@@ -128,6 +132,7 @@ export class Flow {
     this.#at = 0;
     this.state = 'row';
     const cover = this.#env.config('kidCoverTime');
+    this.#env.offered();
     this.#env.view.row(row, { over: this.#over, way, cover });
     this.#waitForPick();
   }
@@ -142,16 +147,23 @@ export class Flow {
       this.#env.config('kidCoverTime') + this.#env.config('kidRowTime');
     this.#env.view.place(this.#at, starts ? seconds : 0);
     this.#timer = this.#env.setTimeout(() => {
-      if (starts) this.choose(this.#at);
+      if (starts) this.choose(this.#at, false);
       else this.cancel();
     }, seconds * 1000);
   }
 
-  /** Starts one of the four, by its place from the left. */
-  choose(place) {
+  /**
+   * Starts one of the four, by its place from the left.
+   * @param {boolean} [byHand] false when time ran out and it starts by itself
+   */
+  choose(place, byHand = true) {
     if (this.state !== 'row' || !this.#row[place]) return;
     this.pick = this.#row[place];
     this.#at = place;
+    this.#env.chosen(this.pick, byHand);
+    if (byHand) {
+      this.#env.passedOver(this.#row.filter((p) => p !== this.pick));
+    }
     this.#start();
   }
 
@@ -365,6 +377,7 @@ export class Flow {
     this.#env.view.hide();
     if (untouched) return true;
 
+    this.#env.goingBack();
     if (from && !from.ended) {
       if (moved && this.#env.player.id() !== from.id) {
         this.#startedId = null;

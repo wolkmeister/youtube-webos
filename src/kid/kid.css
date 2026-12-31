@@ -141,6 +141,16 @@
   border-radius: 0 0 1vw 1vw;
 }
 
+/* Marks a favorite, for a child who can't read yet. */
+.ytaf-kid-heart {
+  position: absolute;
+  left: 0.6vw;
+  bottom: 0.9vw;
+  width: 2.8vw;
+  height: 2.8vw;
+  stroke-width: 7;
+}
+
 .ytaf-kid-card-bar {
   position: absolute;
   left: 0;
@@ -332,6 +342,84 @@
   font-size: 2.5vh;
   line-height: 3.6vh;
   color: #b9c2d0;
+}
+
+/* The favorites use the frame of the menu. */
+.ytaf-kid-shelf {
+  left: 5vw;
+  width: 90vw;
+}
+
+.ytaf-kid-grid {
+  font-size: 0;
+}
+
+.ytaf-kid-cell {
+  display: inline-block;
+  vertical-align: top;
+  width: 20vw;
+  margin: 0 0.45vw 1.4vh;
+  padding: 0.5vw;
+  box-sizing: border-box;
+  border-radius: 1vw;
+  cursor: pointer;
+}
+
+.ytaf-kid-cell-on {
+  background: #fff;
+  color: #14181f;
+}
+
+.ytaf-kid-still {
+  height: 10.7vw;
+  border-radius: 0.6vw;
+  background-color: #20242d;
+  background-position: center;
+  background-size: cover;
+}
+
+.ytaf-kid-name,
+.ytaf-kid-why {
+  height: 3.8vh;
+  line-height: 3.8vh;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 2.6vh;
+}
+
+.ytaf-kid-why {
+  height: 6.4vh;
+  line-height: 3.2vh;
+  white-space: normal;
+  font-size: 2.2vh;
+  opacity: 0.75;
+}
+
+.ytaf-kid-none {
+  width: 60vw;
+  margin-top: 6vh;
+  font-size: 3.4vh;
+  line-height: 5.4vh;
+}
+
+.ytaf-kid-dot {
+  display: inline-block;
+  width: 2.4vh;
+  height: 2.4vh;
+  margin-right: 1vh;
+  border-radius: 1.2vh;
+  vertical-align: -0.3vh;
+}
+
+.ytaf-kid-shelf .ytaf-kid-menu-foot {
+  white-space: pre;
+}
+
+.ytaf-kid-close {
+  position: absolute;
+  right: 0;
+  top: 0;
 }
 
 @keyframes ytaf-kid-from-below {

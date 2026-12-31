@@ -16,12 +16,21 @@ export const KID_SETTINGS = [
   },
   {
     key: 'kidSource',
-    label: 'Videos come from',
+    label: 'New videos come from',
     default: 'feed',
     values: [
       ['feed', "YouTube's suggestions"],
       ['playlist', 'Our kids playlist'],
       ['mix', 'A mix of both']
+    ]
+  },
+  {
+    key: 'kidFavorites',
+    label: 'Favorites in the picks',
+    default: true,
+    values: [
+      [true, 'Two, plus one like them'],
+      [false, 'None']
     ]
   },
   {

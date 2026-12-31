@@ -48,21 +48,55 @@ const READ = `JSON.stringify(Object.keys(localStorage)
   .filter(function (k) { return k.indexOf('${PREFIX}') === 0; })
   .reduce(function (o, k) { o[k] = localStorage.getItem(k); return o; }, {}))`;
 
+/** The favorites and what they were learned from. It says when it began. */
+const LIKES = `${PREFIX}-kid-likes`;
+
 /**
- * Fills in only what is missing, so newer settings on the TV always win.
+ * Fills in what is missing, so newer settings on the TV win. The favorites are
+ * different: after an erase, the app begins a new list by itself within minutes.
+ * So the list that began first is the one to keep.
  * @param {unknown} entries
  */
 export const writeScript = (entries) => `(function (saved) {
+  function began(text) {
+    try { return Number(JSON.parse(text).since) || Infinity; }
+    catch (err) { return Infinity; }
+  }
   var count = 0;
   for (var k in saved) {
-    if (localStorage.getItem(k) === null) {
+    var now = localStorage.getItem(k);
+    if (now === null || (k === '${LIKES}' && began(saved[k]) < began(now))) {
       localStorage.setItem(k, saved[k]);
       count += 1;
     }
   }
   if (count) setTimeout(function () { location.reload(); }, 200);
   return String(count);
-})(${JSON.stringify(clean(entries))})`;
+})(${JSON.stringify(clean(entries))
+  // Older TVs take these two for the end of a line of code.
+  .replace(/\u2028/g, '\\u2028')
+  .replace(/\u2029/g, '\\u2029')})`;
+
+/**
+ * What to keep on the laptop: the TV's entries, except that a list of favorites
+ * that began later never takes the place of an earlier one.
+ * @param {unknown} fromTv
+ * @param {unknown} kept
+ */
+export function merge(fromTv, kept) {
+  const out = clean(fromTv);
+  const old = clean(kept)[LIKES];
+  /** @param {string | undefined} text */
+  const began = (text) => {
+    try {
+      return Number(JSON.parse(text ?? '').since) || Infinity;
+    } catch {
+      return Infinity;
+    }
+  };
+  if (old && began(old) < began(out[LIKES])) out[LIKES] = old;
+  return out;
+}
 
 /**
  * Runs one script in the YouTube page that listens on this port.
@@ -176,8 +210,17 @@ async function withInspector(device, act) {
  * @param {string} file
  */
 async function save(device, file) {
-  const entries = clean(
-    JSON.parse(await withInspector(device, (port) => evaluate(port, READ)))
+  let before;
+  let kept;
+  try {
+    before = await readFile(file, 'utf8');
+    kept = JSON.parse(before);
+  } catch {
+    // The first time, or a copy that is no use.
+  }
+  const entries = merge(
+    JSON.parse(await withInspector(device, (port) => evaluate(port, READ))),
+    kept
   );
   const count = Object.keys(entries).length;
   if (!count) {
@@ -187,6 +230,8 @@ async function save(device, file) {
     return;
   }
   await mkdir(path.dirname(file), { recursive: true });
+  // The copy from last time stays beside it, in case this one is worse.
+  if (before) await writeFile(file.replace(/\.json$/, '-before.json'), before);
   await writeFile(file, JSON.stringify(entries, null, 2));
   console.log(`Kept the kids settings from the TV in ${file}`);
 }

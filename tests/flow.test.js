@@ -22,6 +22,8 @@ function tv(settings = {}, options = {}) {
     config,
     video: { id: 'old', time: 50, duration: 300, playing: true },
     results: [],
+    choices: [],
+    passed: [],
     starts: true,
     async pass(ms) {
       const end = now + ms;
@@ -74,6 +76,10 @@ function tv(settings = {}, options = {}) {
       ((_id, howMany) =>
         Array.from({ length: howMany }, () => ({ id: `v${++n}`, title: '' }))),
     nothing: () => log.push('nothing'),
+    offered() {},
+    goingBack() {},
+    chosen: (pick, byHand) => t.choices.push([pick.id, byHand]),
+    passedOver: (picks) => t.passed.push(picks.map((p) => p.id).join()),
     loadMore: options.loadMore ?? (async () => false),
     makePuzzle: () => ({ answer: 'red', choices: ['red', 'blue'] }),
     record: (first) => t.results.push(first),
@@ -407,4 +413,20 @@ test('a short row ignores the colors it has no pick for', () => {
   assert.equal(t.flow.state, 'row');
   t.flow.choose(0);
   assert.equal(t.video.id, 'a');
+});
+
+test('it tells who chose, and what was left', async () => {
+  const t = tv();
+  t.flow.down();
+  t.flow.down();
+  t.flow.choose(1);
+  assert.deepEqual(t.passed, ['v1,v2,v3,v4', 'v5,v7,v8']);
+  assert.deepEqual(t.choices, [['v6', true]]);
+  t.flow.open(true);
+  await t.pass(20000);
+  assert.deepEqual(t.choices[1], ['v9', false]);
+  assert.equal(t.passed.length, 2, 'nobody turned these down');
+  t.flow.down();
+  t.flow.cancel();
+  assert.equal(t.passed.length, 2, 'and Back says nothing about them');
 });

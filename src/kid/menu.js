@@ -37,7 +37,8 @@ export class KidMenu {
   /**
    * @param {{ progress(): object, reset(): void, tryPuzzle(): void,
    *   settings(): void, rowStats(): object | null,
-   *   shortcut(name: string): void, closed(): void }} on
+   *   shortcut(name: string): void, closed(): void, favorites(): void,
+   *   favoritesLabel(): string }} on
    */
   constructor(on) {
     this.#on = on;
@@ -85,6 +86,16 @@ export class KidMenu {
         this.#on.shortcut(name);
       });
     }
+    // Below the first rows, so a child who pressed OK here can't get to it.
+    add(
+      'Favorites',
+      (step) => {
+        if (step) return;
+        this.hide();
+        this.#on.favorites();
+      },
+      () => this.#on.favoritesLabel()
+    );
     for (const setting of KID_SETTINGS) {
       add(
         setting.label,

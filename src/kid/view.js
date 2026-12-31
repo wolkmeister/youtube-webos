@@ -1,6 +1,6 @@
 /** Draws the picks, the previews and the puzzles over the YouTube app. */
 import { COLORS } from './puzzles.js';
-import { PAINT, el, empty, svg } from './draw.js';
+import { HEART, PAINT, el, empty, svg } from './draw.js';
 import { PickRow } from './row.js';
 import './kid.css';
 
@@ -10,9 +10,7 @@ const PATHS = {
   star: [
     'M50 4 63.5 35.4 97.6 38.5 71.9 61.1 79.4 94.5 50 77 20.6 94.5 28.1 61.1 2.4 38.5 36.5 35.4Z'
   ],
-  heart: [
-    'M50 93C18 68 5 51 5 33 5 18 16 8 29 8c9 0 17 5 21 13C54 13 62 8 71 8c13 0 24 10 24 25 0 18-13 35-45 60Z'
-  ],
+  heart: [HEART],
   balloon: [
     'M50 4c20 0 33 15 33 34 0 21-16 38-30 41l5 8H42l5-8C33 76 17 59 17 38 17 19 30 4 50 4Z',
     'M49 87h2c0 4 3 5 3 9h-2c0-4-3-5-3-9Z'

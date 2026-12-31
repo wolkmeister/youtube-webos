@@ -9,7 +9,7 @@ import {
 import './ui.css';
 import { requireElement, getPlayer } from './player_api/helpers';
 import { playHomeFeedVideo, playNextInPlaylist } from './kid-keys';
-import { beforeVideo, openKidMenu, setShortcuts } from './kid';
+import { beforeVideo, noteRestart, openKidMenu, setShortcuts } from './kid';
 import { colorOf } from './kid/keys.js';
 
 // We handle key events ourselves.
@@ -226,6 +226,7 @@ function restartVideo() {
   if (!video) return;
   video.currentTime = 0;
   if (video.paused) video.play();
+  noteRestart();
   console.info('[restart] video restarted');
 }
 

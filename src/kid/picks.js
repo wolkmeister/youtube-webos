@@ -15,7 +15,7 @@ const MAX_RELATED = 6;
  * `cover` is the thumbnail that YouTube lists for the video, and `clip` its own
  * short moving one, which not every video has.
  * @typedef {{ id: string, title: string, list?: string, cover?: string,
- *   clip?: string }} Pick
+ *   clip?: string, favorite?: boolean }} Pick
  */
 
 /** Which pictures of a video these are, by the folder in their address. */
@@ -145,10 +145,33 @@ export class PickStore {
   #turn = 0;
   #listId;
   #rand;
+  #rules;
 
-  constructor(listId, rand = Math.random) {
+  /**
+   * @param {string} listId The kids playlist
+   * @param {() => number} [rand]
+   * @param {{ isOut(id: string): boolean, isTired(id: string): boolean,
+   *   isKnown(id: string): boolean }} [rules] What to leave out or put last
+   */
+  constructor(listId, rand = Math.random, rules = undefined) {
     this.#listId = listId;
     this.#rand = rand;
+    this.#rules = rules;
+  }
+
+  /** The suggestions that YouTube loaded beside this video. */
+  related(id) {
+    return this.#related.get(id) ?? [];
+  }
+
+  /** A video by its id, if one of the lists has it. */
+  find(id) {
+    const lists = [this.#playlist, ...this.#related.values()];
+    for (const list of lists) {
+      const hit = list.find((p) => p.id === id);
+      if (hit) return hit;
+    }
+    return this.#home.get(id) ?? null;
   }
 
   get playlist() {
@@ -223,9 +246,19 @@ export class PickStore {
   #from(source, currentId, taken) {
     const list =
       source === 'playlist' ? this.#playlist : this.#suggestions(currentId);
-    const usable = list.filter((p) => p.id !== currentId && !taken.has(p.id));
-    const fresh = usable.find((p) => !this.#shown.has(p.id));
-    if (fresh) return fresh;
+    const rules = this.#rules;
+    const usable = list.filter(
+      (p) => p.id !== currentId && !taken.has(p.id) && !rules?.isOut(p.id)
+    );
+    const fresh = usable.filter((p) => !this.#shown.has(p.id));
+    const liked = fresh.filter((p) => !rules?.isTired(p.id));
+    // The playlist keeps its order. Elsewhere, unseen videos come first.
+    const unseen =
+      source === 'playlist'
+        ? undefined
+        : liked.find((p) => !rules?.isKnown(p.id));
+    const next = unseen ?? liked[0] ?? fresh[0];
+    if (next) return next;
     // Every one has had a turn, so go around again.
     for (const p of usable) this.#shown.delete(p.id);
     return usable[0] ?? null;
@@ -254,11 +287,12 @@ export class PickStore {
 
   /**
    * Several different picks at once.
+   * @param {Set<string>} [already] Ids that are in the same row
    * @returns {Pick[]} Fewer when there aren't enough videos
    */
-  nextFew(source, currentId, howMany) {
+  nextFew(source, currentId, howMany, already) {
     const out = [];
-    const taken = new Set();
+    const taken = new Set(already);
     while (out.length < howMany) {
       const pick = this.next(source, currentId, taken);
       if (!pick) break;

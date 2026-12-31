@@ -711,9 +711,9 @@ test('the kids menu leads to the settings and back, and changes every row', asyn
   );
   const rows = all;
   const value = (i) => rows[i].querySelector('.ytaf-kid-value').textContent;
-  for (let i = 0; i < 4; i++) tv.press(DOWN);
+  for (let i = 0; i < 5; i++) tv.press(DOWN);
   // Every setting but the first, which decides what Down does.
-  for (let i = 4; i < 12; i++) {
+  for (let i = 5; i < 14; i++) {
     const old = value(i);
     tv.press(RIGHT);
     assert.notEqual(value(i), old);
@@ -987,19 +987,212 @@ test('the menu offers the old jobs of the colors', async () => {
   const tv = await rowTv();
   tv.state.time = 80;
   await openMenu(tv);
+  goTo(tv, 'Start this video over');
   tv.press(OK);
   assert.ok(!tv.menuOpen());
   assert.equal(tv.state.time, 0, 'starts this video over');
   await openMenu(tv);
-  tv.press(DOWN);
+  goTo(tv, 'Play something from the home screen');
   tv.press(OK);
   await tv.until(() => tv.commands.length === 1);
   assert.ok(tv.commands[0].watchEndpoint.videoId);
   await openMenu(tv);
-  tv.press(DOWN);
-  tv.press(DOWN);
+  goTo(tv, 'Play our kids playlist');
   tv.press(OK);
   await tv.until(() => tv.commands.length === 2);
   assert.equal(tv.commands[1].watchEndpoint.playlistId, LIST);
+  tv.close();
+});
+
+/** Lets the video that is on run, in steps like a real one. */
+function play(tv, from = 0, to = 1) {
+  const { duration } = tv.state;
+  for (let t = from * duration; t < to * duration; t += 1) {
+    tv.state.time = t;
+    tv.fire('timeupdate');
+  }
+}
+const kept = (tv) =>
+  JSON.parse(tv.window.localStorage.getItem('ytaf-kid-likes') ?? 'null');
+const shelf = (tv) => tv.document.querySelector('.ytaf-kid-shelf');
+const onShelf = (tv) =>
+  [...shelf(tv).querySelectorAll('.ytaf-kid-cell')].map((c) =>
+    c.getAttribute('data-video')
+  );
+/** A list as the TV would have stored it. */
+const liked = (...ns) => ({
+  'ytaf-kid-likes': {
+    since: 1,
+    videos: ns.map((n, i) => ({
+      id: id(n),
+      title: `Liked ${n}`,
+      points: 20 - i,
+      last: 5,
+      joined: 5,
+      finished: 2,
+      picked: 1,
+      near: [{ id: id(900 + n), title: 'Beside it' }]
+    }))
+  }
+});
+
+test('a pick that runs to its end comes back as a favorite with a heart', async () => {
+  const tv = await rowTv();
+  tv.press(DOWN);
+  assert.equal(tv.document.querySelector('.ytaf-kid-heart'), null);
+  const wanted = pickId(picks(tv)[2]);
+  tv.press(CODE.yellow);
+  await tv.until(() => tv.mode() === 'off');
+  play(tv, 0, 0.95);
+  const [video] = kept(tv).videos.filter((v) => v.joined);
+  assert.equal(video.id, wanted);
+  assert.equal(video.points, 5);
+  assert.ok(video.title);
+  assert.ok(video.near.length >= 2, 'with what YouTube shows beside it');
+  tv.press(DOWN);
+  assert.ok(!tv.picks().includes(wanted), 'the one that is on is not offered');
+  tv.press(BACK);
+
+  await tv.load(id(50), false);
+  tv.press(DOWN);
+  const [first, second] = picks(tv);
+  assert.equal(pickId(first), wanted);
+  assert.ok(first.querySelector('.ytaf-kid-heart'));
+  assert.equal(first.getAttribute('data-pick'), 'red');
+  assert.equal(second.querySelector('.ytaf-kid-heart'), null);
+  assert.deepEqual(tv.problems, []);
+  tv.close();
+});
+
+test('two favorites, one like them and one new, each in its color', async () => {
+  const tv = await rowTv({ saved: liked(60, 61, 62) });
+  tv.press(DOWN);
+  const row = tv.picks().map((v) => Number(v.slice(5)));
+  assert.ok(row.slice(0, 2).every((n) => [60, 61, 62].includes(n)));
+  assert.ok([960, 961, 962].includes(row[2]));
+  assert.ok(row[3] < 30);
+  assert.equal(tv.document.querySelectorAll('.ytaf-kid-heart').length, 2);
+  tv.close();
+
+  const off = await rowTv({
+    saved: liked(60, 61, 62),
+    config: { kidFavorites: false }
+  });
+  off.press(DOWN);
+  assert.ok(off.picks().every((v) => Number(v.slice(5)) < 30));
+  off.close();
+});
+
+test('the Favorites screen: look, take one off, take that back, play', async () => {
+  const ten = Array.from({ length: 10 }, (_, i) => 60 + i);
+  const tv = await rowTv({ saved: liked(...ten) });
+  await openMenu(tv);
+  goTo(tv, 'Favorites');
+  assert.match(
+    tv.document.querySelector('.ytaf-kid-row-on').textContent,
+    /10 videos/
+  );
+  tv.press(OK);
+  assert.ok(!tv.menuOpen());
+  assert.equal(shelf(tv).style.display, 'block');
+  assert.deepEqual(onShelf(tv), ten.slice(0, 8).map(id));
+  assert.match(shelf(tv).textContent, /Liked 60Finished twice, picked once/);
+
+  tv.press(RIGHT);
+  tv.press(RED);
+  assert.ok(!onShelf(tv).includes(id(61)));
+  assert.equal(kept(tv).videos.find((v) => v.id === id(61)).out, true);
+  tv.press(CODE.green);
+  assert.deepEqual(onShelf(tv), ten.slice(0, 8).map(id));
+  assert.ok(!kept(tv).videos.find((v) => v.id === id(61)).out);
+  tv.press(CODE.green);
+  // Two at once, and both come back, the last one first.
+  tv.press(RED);
+  tv.press(RED);
+  assert.deepEqual(onShelf(tv).slice(0, 2), [id(60), id(63)]);
+  tv.press(CODE.green);
+  tv.press(CODE.green);
+  assert.deepEqual(onShelf(tv), ten.slice(0, 8).map(id));
+  tv.press(RED);
+  for (let i = 0; i < 3; i++) tv.press(DOWN);
+  assert.deepEqual(onShelf(tv), [68, 69].slice(1).map(id), 'the second page');
+  tv.press(UP);
+  tv.press(BACK);
+  assert.ok(tv.menuOpen(), 'Back leads to the menu');
+  tv.press(BACK);
+  assert.deepEqual(tv.reached, []);
+  assert.equal(tv.commands.length, 0);
+
+  for (let i = 0; i < 6; i++) {
+    tv.press(DOWN);
+    assert.ok(!tv.picks().includes(id(61)), 'a removed one never comes up');
+  }
+  tv.press(BACK);
+  await openMenu(tv);
+  goTo(tv, 'Favorites');
+  tv.press(OK);
+  tv.press(OK);
+  await tv.until(() => tv.state.id === id(60) && !tv.state.paused);
+  assert.equal(shelf(tv).style.display, 'none');
+  play(tv, 0, 0.02);
+  assert.equal(kept(tv).videos.find((v) => v.id === id(60)).points, 22);
+  assert.deepEqual(tv.problems, []);
+  tv.close();
+});
+
+test('an empty Favorites screen says how videos get there', async () => {
+  const tv = await rowTv();
+  await openMenu(tv);
+  goTo(tv, 'Favorites');
+  tv.press(OK);
+  assert.match(shelf(tv).textContent, /No favorites yet.*5 points/);
+  for (const key of [RED, CODE.green, OK, LEFT, UP, DOWN]) tv.press(key);
+  assert.equal(shelf(tv).style.display, 'block');
+  await tv.until(() => shelf(tv).style.display === 'none');
+  tv.close();
+});
+
+test('videos that follow each other with nobody there earn nothing', async () => {
+  const tv = await rowTv();
+  tv.press(DOWN);
+  tv.press(RED);
+  await tv.until(() => tv.mode() === 'off');
+  for (let i = 0; i < 4; i++) {
+    play(tv);
+    tv.state.time = 199.7;
+    tv.fire('timeupdate');
+    assert.equal(tv.mode(), 'row');
+    // eslint-disable-next-line no-await-in-loop -- one video after another
+    await tv.until(() => tv.mode() === 'off');
+  }
+  const finished = kept(tv).videos.filter((v) => v.finished);
+  assert.equal(
+    finished.reduce((n, v) => n + v.finished, 0),
+    2
+  );
+  tv.close();
+});
+
+test('nothing that was learned goes to the console', async () => {
+  const tv = await rowTv({ saved: liked(60, 61) });
+  const said = [];
+  for (const level of ['log', 'info', 'warn', 'error', 'debug']) {
+    tv.window.console[level] = (...what) => said.push(what.join(' '));
+  }
+  tv.press(DOWN);
+  tv.press(RED);
+  await tv.until(() => tv.mode() === 'off');
+  play(tv);
+  await openMenu(tv);
+  goTo(tv, 'Favorites');
+  tv.press(OK);
+  tv.press(RED);
+  tv.press(BACK);
+  // SponsorBlock, which was here before, does log the id of a video.
+  const ours = said.filter(
+    (line) => !/^(?:hashchange|video\d+ (?:Got it|No segments))/.test(line)
+  );
+  assert.ok(said.length);
+  assert.ok(!/video0|Liked|Title/.test(ours.join('\n')), ours.join('\n'));
   tv.close();
 });

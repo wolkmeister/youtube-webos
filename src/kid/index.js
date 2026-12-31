@@ -7,15 +7,18 @@ import { ResolveCommandRegistry } from '../app_api';
 import { getPlayer } from '../player_api/helpers';
 import { Flow } from './flow.js';
 import { COLOR_NAMES, codeOf, colorOf, loadButtons } from './keys.js';
+import { Likes, mixPicks } from './likes.js';
 import { KidMenu } from './menu.js';
 import { PickStore } from './picks.js';
 import { addResult, emptyProgress, readProgress } from './progress.js';
 import { COLORS, makePuzzle } from './puzzles.js';
+import { Shelf } from './shelf.js';
 import { KidView } from './view.js';
 import { KIDS_PLAYLIST_ID } from './playlist.js';
 
 const PROGRESS_KEY = 'ytaf-kid-progress';
 const PLAYLIST_KEY = 'ytaf-kid-playlist';
+const LIKES_KEY = 'ytaf-kid-likes';
 const PLAYLIST_WAIT = 8000;
 /** After a puzzle, extra presses of a color button do nothing for a moment. */
 const COLOR_REST = 3000;
@@ -23,7 +26,18 @@ const COLOR_REST = 3000;
 const REPEAT_REST = 700;
 
 const storage = window.localStorage;
-const store = new PickStore(KIDS_PLAYLIST_ID);
+const likes = new Likes({
+  saved: storage.getItem(LIKES_KEY),
+  save(text) {
+    try {
+      storage.setItem(LIKES_KEY, text);
+    } catch {
+      console.warn('[kid] no room to save the favorites');
+    }
+  },
+  related: (id) => store.related(id)
+});
+const store = new PickStore(KIDS_PLAYLIST_ID, Math.random, likes);
 let progress = readProgress(storage.getItem(PROGRESS_KEY));
 
 try {
@@ -105,11 +119,16 @@ let playlistTried = false;
 
 const source = () => (stayInPlaylist ? 'playlist' : configRead('kidSource'));
 
-function nextFew(currentId, howMany) {
+function nextFew(currentId, howMany, shown) {
   const from = source();
   // A mix needs the playlist too, so read it before the first picks.
   if (from === 'mix' && !store.playlist.length && !playlistTried) return [];
-  return store.nextFew(from, currentId, howMany);
+  // After a video from the kids playlist, that playlist carries on by itself.
+  const learn = configRead('kidFavorites') && !stayInPlaylist;
+  return mixPicks(
+    { likes, store, source: from, learn, currentId, shown },
+    howMany
+  );
 }
 
 /** The kids playlist is listed only by its own page, so open it to read it. */
@@ -130,6 +149,10 @@ function loadPlaylist(moved) {
   });
 }
 
+/** How long four picks must be up before leaving them says something. */
+const LOOKED_AT = 1500;
+let rowAt = 0;
+
 const view = new KidView({
   color: (name) => answer(name),
   pick: (place) => choose(place)
@@ -148,6 +171,13 @@ const flow = new Flow({
         : { videoId: pick.id }
     ),
   nextFew,
+  offered: () => (rowAt = Date.now()),
+  chosen: (pick, byHand) => likes.starting(byHand),
+  goingBack: () => likes.goingBack(),
+  passedOver(picks) {
+    // A row that was flipped past in a hurry wasn't looked at.
+    if (Date.now() - rowAt >= LOOKED_AT) likes.passedOver(picks, Date.now());
+  },
   loadMore: loadPlaylist,
   nothing() {
     view.say(
@@ -176,8 +206,30 @@ const menu = new KidMenu({
   tryPuzzle: () => flow.tryPuzzle(),
   settings: () => window.ytaf_showOptionsPanel(true),
   rowStats: () => view.rowStats,
-  shortcut: (name) => shortcuts[name](),
+  shortcut(name) {
+    // A video from here is a parent's choice, or chance.
+    if (name !== 'restart') likes.starting(false);
+    shortcuts[name]();
+  },
+  favorites: () => shelf.show(),
+  favoritesLabel() {
+    const { length } = likes.favorites;
+    return length === 1 ? '1 video' : `${length} videos`;
+  },
   closed: () => pickAgain && onWatchPage() && flow.open(true)
+});
+
+const shelf = new Shelf({
+  list: () => likes.favorites,
+  close: () => likes.close,
+  remove: (id) => likes.remove(id),
+  putBack: (id) => likes.putBack(id),
+  play: ({ id }) =>
+    flow.gate(() => {
+      likes.starting(true);
+      open({ videoId: id });
+    }),
+  closed: () => menu.show()
 });
 
 /** Set when a video had ended, since there is nothing else to go back to. */
@@ -213,7 +265,14 @@ export function setShortcuts(actions) {
 }
 
 /** Runs `start`, after a puzzle when one is due. For the other video keys. */
-export const beforeVideo = (start) => flow.gate(start);
+export const beforeVideo = (start) =>
+  flow.gate(() => {
+    likes.starting(false);
+    start();
+  });
+
+/** ui.js started this video over, on somebody's press. */
+export const noteRestart = () => likes.restarted(Date.now());
 
 let colorsRestUntil = 0;
 
@@ -244,6 +303,9 @@ const KEYS = {
 };
 
 loadButtons();
+
+/** Only these do something again while they are held. */
+const KEY_MOVES = /^(?:up|down|left|right)$/;
 
 let lastRed = 0;
 
@@ -296,6 +358,10 @@ function colorInRow(name, evt) {
 function press(name, evt) {
   if (menu.learning) {
     if (!evt.repeat) menu.learn(name, codeOf(evt));
+    return true;
+  }
+  if (shelf.visible) {
+    if (name && (!evt.repeat || KEY_MOVES.test(name))) shelf.key(name);
     return true;
   }
   if (menu.visible) {
@@ -378,15 +444,19 @@ function optionsPanelOpen() {
 function onKey(evt) {
   const code = evt.keyCode || evt.charCode;
   const name =
-    colorOf(evt, flow.state === 'puzzle' || menu.visible) ?? KEYS[evt.keyCode];
+    colorOf(evt, flow.state === 'puzzle' || menu.visible || shelf.visible) ??
+    KEYS[evt.keyCode];
   let ours;
 
   if (evt.type === 'keydown') {
+    likes.pressed(name, Date.now());
     if (optionsPanelOpen()) return;
     // YouTube makes an "OK" out of each click of the Magic Remote. The click
     // itself already reached our buttons.
     const fromClick = name === 'ok' && !(evt instanceof KeyboardEvent);
-    ours = fromClick ? menu.visible || flow.active : press(name, evt);
+    ours = fromClick
+      ? menu.visible || shelf.visible || flow.active
+      : press(name, evt);
     if (ours) held.add(code);
     else held.delete(code);
   } else {
@@ -399,6 +469,8 @@ function onKey(evt) {
   evt.stopPropagation();
   evt.stopImmediatePropagation();
 }
+
+window.addEventListener('click', () => likes.pressed('ok', Date.now()), true);
 
 for (const type of ['keydown', 'keypress', 'keyup']) {
   window.addEventListener(type, onKey, true);
@@ -417,11 +489,31 @@ document.addEventListener(
 
 function ended() {
   if (configRead('kidAtEnd')) flow.ranOut();
-  if (flow.active || menu.visible || !onWatchPage()) return;
+  if (flow.active || menu.visible || shelf.visible || !onWatchPage()) return;
   if (configRead('kidDown') === 'off' || !configRead('kidAtEnd')) return;
   stayInPlaylist = location.hash.includes(`list=${KIDS_PLAYLIST_ID}`);
   if (configRead('kidSource') !== 'feed') stayInPlaylist = false;
   flow.open(true);
+}
+
+/** Tells the favorites how far the video on the screen got. */
+function watched(video) {
+  if (!onWatchPage()) return;
+  const id = player.id();
+  if (!id) return;
+  const known = store.find(id);
+  let title = known?.title;
+  try {
+    title = title || yt?.getVideoData().title;
+  } catch {
+    // It does without one.
+  }
+  likes.tick(
+    { id, title, cover: known?.cover },
+    video.currentTime,
+    video.duration,
+    Date.now()
+  );
 }
 
 document.addEventListener('ended', ended, true);
@@ -435,6 +527,7 @@ document.addEventListener(
       flow.playing();
       return;
     }
+    watched(video);
     // Stepping in just before the end keeps YouTube's autoplay from starting.
     if (video.duration > 10 && video.duration - video.currentTime < 0.6) {
       ended();
@@ -444,7 +537,9 @@ document.addEventListener(
 );
 
 window.addEventListener('hashchange', () => {
-  if (!onWatchPage()) flow.left();
+  if (onWatchPage()) return;
+  flow.left();
+  likes.left(Date.now());
 });
 
 getPlayer().then((found) => {

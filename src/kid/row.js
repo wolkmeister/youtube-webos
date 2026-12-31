@@ -6,7 +6,7 @@
  * of them can run at once.
  */
 import { COLORS } from './puzzles.js';
-import { PAINT, el, empty, svg } from './draw.js';
+import { HEART, PAINT, el, empty, svg } from './draw.js';
 
 const SCENES = 3;
 /** Previews load this long before their turn, and never for a skipped row. */
@@ -80,6 +80,11 @@ export class PickRow {
         .join(', ');
       const tab = el('ytaf-kid-tab', card);
       tab.style.backgroundColor = PAINT[color];
+      if (pick.favorite) {
+        const heart = svg('svg', { viewBox: '0 0 100 100' }, card);
+        heart.setAttribute('class', 'ytaf-kid-heart');
+        svg('path', { d: HEART, fill: '#fff', stroke: '#0a0c12' }, heart);
+      }
       const bar = el('ytaf-kid-card-bar', card);
       return {
         pick,
