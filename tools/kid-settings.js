@@ -1,6 +1,6 @@
 /**
- * Carries the app's own settings over an install, because LG TVs erase what an
- * app saved when it is updated.
+ * Carries the app's own settings over an install, because LG says that an
+ * update erases what an app saved. Some TVs keep it, and then nothing changes.
  *
  *   node tools/kid-settings.js save [device] [file]
  *   node tools/kid-settings.js restore [device] [file]

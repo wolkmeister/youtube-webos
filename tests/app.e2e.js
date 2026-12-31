@@ -55,8 +55,22 @@ const { script, styles } = process.env.BUILT
     }
   : await bundleSource();
 
+const picture = (folder, n, name) => ({
+  thumbnails: [
+    { url: `https://i.ytimg.com/${folder}/${id(n)}/${name}`, width: 320 }
+  ]
+});
+/** The TV lists a clip for some videos only. Here, for the even ones. */
 const tile = (n) => ({
   tileRenderer: {
+    header: {
+      tileHeaderRenderer: {
+        thumbnail: picture('vi', n, 'hq720.jpg?sqp=a-b&rs=c_d'),
+        ...(n % 2 === 0 && {
+          onFocusThumbnail: picture('an_webp', n, 'mqdefault_6s.webp?du=3000')
+        })
+      }
+    },
     contentType: 'TILE_CONTENT_TYPE_VIDEO',
     metadata: { tileMetadataRenderer: { title: { simpleText: `Title ${n}` } } },
     onSelectCommand: { watchEndpoint: { videoId: id(n) } }
@@ -112,7 +126,8 @@ async function openTv({
   saved = {},
   start = 7,
   speed = 50,
-  where = 'charCode'
+  where = 'charCode',
+  home = true
 } = {}) {
   const problems = [];
   const virtualConsole = new VirtualConsole();
@@ -133,14 +148,14 @@ async function openTv({
 
   const slow = window.setTimeout.bind(window);
   window.setTimeout = (fn, ms, ...rest) => slow(fn, (ms ?? 0) / speed, ...rest);
+  const often = window.setInterval.bind(window);
+  window.setInterval = (fn, ms, ...rest) =>
+    often(fn, (ms ?? 0) / speed, ...rest);
   const realNow = window.Date.now.bind(window.Date);
   const born = realNow();
   window.Date.now = () => born + (realNow() - born) * speed;
 
-  window.localStorage.setItem(
-    'ytaf-configuration',
-    JSON.stringify({ kidStyle: 'one', ...config })
-  );
+  window.localStorage.setItem('ytaf-configuration', JSON.stringify(config));
   // Pictures: the first scene of each video is missing in its big size.
   window.Image = class {
     set src(address) {
@@ -200,11 +215,13 @@ async function openTv({
     commands: [],
     reached: [],
     resumeAt: 0,
+    loadTime: 2,
     parse: (value) => window.JSON.parse(JSON.stringify(value)),
     async load(videoId, list) {
       state.id = videoId;
       window.location.hash = `/watch?v=${videoId}${list ? `&list=${LIST}` : ''}`;
-      await sleep(2);
+      await sleep(tv.loadTime);
+      if (state.id !== videoId) return; // Another one took its place.
       tv.parse(nextResponse(videoId, list));
       state.time = tv.resumeAt;
       await video.play();
@@ -229,11 +246,8 @@ async function openTv({
       document.querySelector('.ytaf-kid')?.getAttribute('data-mode') ?? 'off',
     menuOpen: () =>
       document.querySelector('.ytaf-kid-menu')?.style.display === 'block',
-    title: () => document.querySelector('.ytaf-kid-title').textContent,
-    art: () =>
-      document
-        .querySelector('.ytaf-kid-art')
-        .style.backgroundImage.match(/vi\/([\w-]{11})/)[1],
+    /** The videos on offer, and whether anything fills the screen. */
+    picks: () => [...document.querySelectorAll('.ytaf-kid-card')].map(pickId),
     async until(what, why) {
       for (let i = 0; i < 400; i++) {
         if (what()) return;
@@ -262,7 +276,7 @@ async function openTv({
   document.head.appendChild(sheet);
   await sleep(30);
 
-  tv.parse(homeResponse);
+  if (home) tv.parse(homeResponse);
   if (start) await tv.load(id(start), false);
   tv.commands.length = 0;
   return tv;
@@ -282,9 +296,28 @@ const YELLOW = 405;
 const BLUE = 406;
 const CODE = { red: 403, green: 404, yellow: 405, blue: 406 };
 
-/** What a parent presses for the kids menu. */
+/** What a parent presses for the kids menu during a video. */
 function parent(tv) {
-  for (const key of [UP, UP, DOWN, DOWN, LEFT, RIGHT]) tv.press(key);
+  tv.press(DOWN);
+  tv.press(RIGHT);
+}
+
+/** Longer than the moment in which a menu that just opened ignores presses. */
+const MENU_REST = 25;
+async function openMenu(tv) {
+  parent(tv);
+  assert.ok(tv.menuOpen());
+  await sleep(MENU_REST);
+}
+
+/** Presses Down until this row of the menu is the chosen one. */
+function goTo(tv, label) {
+  for (let i = 0; i < 20; i++) {
+    const on = tv.document.querySelector('.ytaf-kid-row-on');
+    if (on.firstChild.textContent === label) return;
+    tv.press(DOWN);
+  }
+  assert.fail(`no row ${label}`);
 }
 
 const answerOf = (tv) => {
@@ -294,38 +327,12 @@ const answerOf = (tv) => {
   return cells[0].getAttribute('data-color');
 };
 
-test('Down: new picture each press, preview, then the video from 0:00', async () => {
-  const tv = await openTv({ config: { kidPuzzleEvery: 0 } });
-  tv.press(DOWN);
-  assert.equal(tv.mode(), 'thumb');
-  assert.equal(tv.title(), 'Title 21');
-  assert.equal(tv.art(), id(21));
-  assert.ok(tv.state.paused);
-  tv.press(DOWN);
-  assert.equal(tv.title(), 'Title 22');
-  tv.press(UP);
-  assert.equal(tv.title(), 'Title 21');
-  assert.deepEqual(tv.reached, [], 'YouTube never sees these presses');
-  tv.resumeAt = 90;
-  await tv.until(() => tv.mode() === 'preview');
-  assert.equal(
-    JSON.stringify(tv.commands),
-    JSON.stringify([{ watchEndpoint: { videoId: id(21) } }])
-  );
-  assert.equal(tv.state.time, 40);
-  await tv.until(() => tv.mode() === 'off');
-  assert.equal(tv.state.time, 0);
-  assert.equal(tv.state.paused, false);
-  assert.equal(tv.state.id, id(21));
-  assert.deepEqual(tv.problems, []);
-  tv.close();
-});
-
 test('holding Down moves on slowly', async () => {
   const tv = await openTv({ config: { kidPuzzleEvery: 0 }, speed: 1 });
   tv.key(DOWN);
+  const first = tv.picks();
   for (let i = 0; i < 20; i++) tv.key(DOWN, 'keydown', { repeat: true });
-  assert.equal(tv.title(), 'Title 21');
+  assert.deepEqual(tv.picks(), first);
   tv.close();
 });
 
@@ -338,11 +345,10 @@ test('Down stays with YouTube on the home screen, unless the menu says so', asyn
 
   const all = await openTv({ start: 0, config: { kidDown: 'all' } });
   all.press(DOWN);
-  assert.equal(all.mode(), 'thumb');
-  await all.until(() => all.mode() === 'preview');
+  assert.equal(all.mode(), 'row');
   all.press(BACK);
   assert.equal(all.mode(), 'off');
-  assert.deepEqual(all.reached, [BACK], 'Back leaves the video as usual');
+  assert.deepEqual(all.reached, []);
   all.close();
 
   const off = await openTv({ config: { kidDown: 'off' } });
@@ -352,14 +358,21 @@ test('Down stays with YouTube on the home screen, unless the menu says so', asyn
   off.close();
 });
 
-test('Back during a preview returns to the old video where it was', async () => {
-  const tv = await openTv({ config: { kidPuzzleEvery: 0 } });
+test('Back while a pick is starting returns to the old video where it was', async () => {
+  const tv = await openTv({ config: { kidPuzzleEvery: 0 }, speed: 1 });
   tv.state.time = 77;
+  tv.loadTime = 60;
   tv.press(DOWN);
-  await tv.until(() => tv.mode() === 'preview');
+  tv.press(CODE.green);
+  await sleep(20);
+  assert.equal(tv.mode(), 'loading');
+  assert.equal(tv.state.id, id(22));
+  tv.loadTime = 2;
   tv.press(BACK);
   assert.equal(tv.mode(), 'off');
   await tv.until(() => tv.state.id === id(7) && !tv.state.paused);
+  await sleep(80);
+  assert.equal(tv.state.id, id(7));
   assert.equal(tv.state.time, 77);
   assert.deepEqual(tv.reached, []);
   tv.close();
@@ -401,7 +414,7 @@ test('the color puzzle takes the color keys, then gives them back', async () => 
   assert.ok(!tv.menuOpen());
   await sleep(120);
   tv.press(RED);
-  assert.equal(tv.mode(), 'thumb', 'after a moment they work again');
+  assert.equal(tv.mode(), 'row', 'after a moment they work again');
   const saved = JSON.parse(tv.window.localStorage.getItem('ytaf-kid-progress'));
   assert.deepEqual(saved, { level: 1, recent: [false], solved: 1, first: 0 });
   assert.deepEqual(tv.problems, []);
@@ -451,16 +464,7 @@ test('with picks off, yellow and blue do their old jobs, puzzle first when due',
   tv.close();
 });
 
-test('the end of a video brings the next pick', async () => {
-  const tv = await openTv({ config: { kidPuzzleEvery: 0 } });
-  tv.state.time = 199.7;
-  tv.fire('timeupdate');
-  assert.equal(tv.mode(), 'thumb');
-  assert.ok(tv.state.paused);
-  await tv.until(() => tv.mode() === 'off');
-  assert.equal(tv.state.id, id(21));
-  tv.close();
-
+test("a video's end can be left to YouTube", async () => {
   const auto = await openTv({ config: { kidAtEnd: false } });
   auto.state.time = 199.7;
   auto.fire('timeupdate');
@@ -470,17 +474,16 @@ test('the end of a video brings the next pick', async () => {
 
 test('the blue playlist carries on at the end of its videos', async () => {
   const tv = await openTv({ config: { kidPuzzleEvery: 0 } });
-  parent(tv);
-  tv.press(DOWN);
-  tv.press(DOWN);
+  await openMenu(tv);
+  goTo(tv, 'Play our kids playlist');
   tv.press(OK);
   await tv.until(() => tv.state.id === id(31) && !tv.state.paused);
   tv.state.time = 199.7;
   tv.fire('timeupdate');
-  assert.equal(tv.title(), 'Song 32');
+  assert.deepEqual(tv.picks(), [id(32), id(33)]);
   tv.press(BACK);
   tv.press(DOWN);
-  assert.match(tv.title(), /^Title/, 'Down follows the menu again');
+  assert.equal(tv.picks().length, 4, 'Down follows the menu again');
   tv.close();
 });
 
@@ -490,8 +493,9 @@ test('the kids playlist as the source: read once, then remembered', async () => 
   });
   tv.press(DOWN);
   assert.equal(tv.mode(), 'wait');
-  await tv.until(() => tv.mode() === 'thumb');
-  assert.match(tv.title(), /^Song/);
+  await tv.until(() => tv.mode() === 'row');
+  assert.ok(tv.picks().every((v) => /3[123]$/.test(v)));
+  tv.press(OK);
   await tv.until(() => tv.mode() === 'off');
   assert.equal(tv.commands.at(-1).watchEndpoint.playlistId, LIST);
   const saved = JSON.parse(tv.window.localStorage.getItem('ytaf-kid-playlist'));
@@ -503,8 +507,8 @@ test('the kids playlist as the source: read once, then remembered', async () => 
     saved: { 'ytaf-kid-playlist': saved }
   });
   again.press(DOWN);
-  assert.equal(again.mode(), 'thumb');
-  assert.equal(again.title(), 'Song 31');
+  assert.equal(again.mode(), 'row');
+  assert.equal(again.picks().length, 3);
   again.close();
 });
 
@@ -541,53 +545,73 @@ test('with picks off, red opens the kids menu, wherever its code is', async () =
   twice.close();
 });
 
-test('the parent shortcut works on every screen and with every setting', async () => {
-  for (const options of [
-    {},
-    { start: 0 },
-    { config: { kidDown: 'off' } },
-    { config: { kidDown: 'all' } },
-    { config: { kidStyle: 'four' } },
-    { start: 0, config: { kidStyle: 'four', kidDown: 'all' } }
-  ]) {
+test('Right opens the kids menu while the picks are up', async () => {
+  for (const config of [{}, { kidDown: 'all' }]) {
     // eslint-disable-next-line no-await-in-loop -- one page at a time
-    const tv = await openTv(options);
+    const tv = await openTv({ config });
+    tv.press(RIGHT);
+    assert.ok(!tv.menuOpen(), 'Right by itself stays with YouTube');
+    tv.reached.length = 0;
     parent(tv);
-    assert.ok(tv.menuOpen(), JSON.stringify(options));
+    assert.ok(tv.menuOpen());
     assert.equal(tv.mode(), 'off');
-    if (options.start !== 0) assert.equal(tv.state.paused, false);
+    assert.equal(tv.state.paused, false);
     tv.press(BACK);
     assert.ok(!tv.menuOpen());
+    assert.equal(tv.mode(), 'off');
+    assert.deepEqual(tv.reached, []);
     tv.close();
   }
-  // From an open row, which is where a parent may first notice it.
-  const row = await openTv({ config: { kidStyle: 'four' } });
-  row.press(DOWN);
-  parent(row);
-  assert.ok(row.menuOpen());
-  row.close();
+  // From the home screen, and after other presses in the row.
+  const home = await openTv({ start: 0 });
+  home.press(RED);
+  home.press(DOWN);
+  home.press(LEFT);
+  home.press(UP);
+  assert.ok(!home.menuOpen());
+  home.press(RIGHT);
+  assert.ok(home.menuOpen());
+  home.close();
 });
 
-test('close misses of the parent shortcut do not open the menu', async () => {
-  const tv = await openTv({ config: { kidStyle: 'four' } });
-  const tries = [
-    [UP, DOWN, UP, DOWN, LEFT, RIGHT],
-    [DOWN, DOWN, DOWN, LEFT, LEFT, LEFT, RIGHT],
-    [UP, UP, DOWN, DOWN, RIGHT, LEFT],
-    [UP, UP, DOWN, DOWN, LEFT, LEFT, RIGHT],
-    [LEFT, LEFT, LEFT, LEFT, UP, UP, UP, DOWN]
-  ];
-  for (const keys of tries) {
-    for (const key of keys) tv.press(key);
-    assert.ok(!tv.menuOpen(), keys.join());
-  }
+test('more presses of Right change nothing, and the menu goes away alone', async () => {
+  const tv = await openTv();
+  tv.state.time = 80;
+  tv.press(DOWN);
+  for (let i = 0; i < 6; i++) tv.press(RIGHT);
+  for (let i = 0; i < 9; i++) tv.key(RIGHT, 'keydown', { repeat: true });
+  await sleep(MENU_REST);
+  tv.press(RIGHT);
+  tv.press(LEFT);
+  assert.ok(tv.menuOpen(), 'the first rows wait for OK');
+  assert.equal(tv.state.time, 80);
+  assert.equal(tv.commands.length, 0);
+  await tv.until(() => !tv.menuOpen());
+  assert.equal(tv.state.paused, false);
   tv.close();
-  const slow = await openTv({ config: { kidStyle: 'four' } });
-  for (const key of [UP, UP, DOWN]) slow.press(key);
-  await sleep(60);
-  for (const key of [DOWN, LEFT, RIGHT]) slow.press(key);
-  assert.ok(!slow.menuOpen(), 'a long pause starts it over');
-  slow.close();
+});
+
+test('after a video ended, closing the menu brings the picks back', async () => {
+  const tv = await openTv();
+  tv.state.time = 199.7;
+  tv.fire('timeupdate');
+  assert.equal(tv.mode(), 'row');
+  tv.press(RIGHT);
+  assert.ok(tv.menuOpen());
+  tv.press(BACK);
+  assert.ok(!tv.menuOpen());
+  assert.equal(tv.mode(), 'row');
+  tv.close();
+});
+
+test('with no videos to show, Right still leads to the menu', async () => {
+  const tv = await openTv({ start: 0, home: false });
+  tv.press(RED);
+  await tv.until(() => tv.document.querySelector('.ytaf-kid-note'));
+  assert.equal(tv.mode(), 'off');
+  tv.press(RIGHT);
+  assert.ok(tv.menuOpen());
+  tv.close();
 });
 
 test('with a red that nobody knows, the menu still opens and learns it', async () => {
@@ -595,9 +619,8 @@ test('with a red that nobody knows, the menu still opens and learns it', async (
   const tv = await openTv({ config: { kidPuzzleEvery: 1 } });
   tv.press(STRANGE.red);
   assert.equal(tv.mode(), 'off', 'YouTube gets a press that nobody knows');
-  parent(tv);
-  assert.ok(tv.menuOpen());
-  for (let i = 0; i < 13; i++) tv.press(DOWN);
+  await openMenu(tv);
+  goTo(tv, 'Set up the color buttons');
   tv.press(OK);
   const text = () => tv.document.querySelector('.ytaf-kid-lesson').textContent;
   assert.match(text(), /red button/);
@@ -621,7 +644,7 @@ test('with a red that nobody knows, the menu still opens and learns it', async (
   tv.press(STRANGE.red);
   assert.ok(!tv.menuOpen(), 'red now closes the menu');
   tv.press(STRANGE.green);
-  assert.equal(tv.mode(), 'thumb', 'and green brings up a pick');
+  assert.equal(tv.mode(), 'row', 'and green brings up the picks');
   tv.press(OK);
   await tv.until(() => tv.mode() === 'puzzle');
   await sleep(REST);
@@ -633,7 +656,7 @@ test('with a red that nobody knows, the menu still opens and learns it', async (
     saved: { 'ytaf-kid-buttons': JSON.parse(saved) }
   });
   again.press(STRANGE.red);
-  assert.equal(again.mode(), 'thumb', 'and it is remembered');
+  assert.equal(again.mode(), 'row', 'and it is remembered');
   again.close();
 });
 
@@ -658,9 +681,9 @@ test('the other set of codes answers puzzles', async () => {
 
 test('the kids menu leads to the settings and back, and changes every row', async () => {
   const tv = await openTv();
-  parent(tv);
+  await openMenu(tv);
   const settings = tv.document.querySelector('.ytaf-ui-container');
-  for (let i = 0; i < 14; i++) tv.press(DOWN);
+  goTo(tv, 'Ads, SponsorBlock and other settings');
   tv.press(OK);
   assert.ok(!tv.menuOpen());
   assert.equal(settings.style.display, 'block');
@@ -686,13 +709,11 @@ test('the kids menu leads to the settings and back, and changes every row', asyn
     13,
     'one page of them'
   );
-  const rows = all.filter(
-    (row) => !/^(?:The four|If nobody)/.test(row.textContent)
-  );
+  const rows = all;
   const value = (i) => rows[i].querySelector('.ytaf-kid-value').textContent;
-  for (let i = 0; i < 5; i++) tv.press(DOWN);
-  // Every setting but the first two, which change what the others mean.
-  for (let i = 5; i < 12; i++) {
+  for (let i = 0; i < 4; i++) tv.press(DOWN);
+  // Every setting but the first, which decides what Down does.
+  for (let i = 4; i < 12; i++) {
     const old = value(i);
     tv.press(RIGHT);
     assert.notEqual(value(i), old);
@@ -705,8 +726,8 @@ test('the kids menu leads to the settings and back, and changes every row', asyn
   const saved = JSON.parse(
     tv.window.localStorage.getItem('ytaf-configuration')
   );
-  assert.equal(saved.kidPreviewTime, 15);
-  assert.equal(saved.kidThumbTime, 8);
+  assert.equal(saved.kidCoverTime, 15);
+  assert.equal(saved.kidRowTime, 30);
   assert.equal(saved.kidPuzzleLevel, 1);
 
   tv.press(OK);
@@ -720,7 +741,7 @@ test('the kids menu leads to the settings and back, and changes every row', asyn
   assert.deepEqual(tv.problems, []);
 
   await sleep(120);
-  parent(tv);
+  tv.document.querySelector('.ytaf-ui-kids').click();
   assert.match(menu.lastChild.textContent, /1 solved, 1 on the first press/);
   tv.press(UP);
   tv.press(OK);
@@ -740,7 +761,7 @@ const pickId = (card) =>
 const rowTv = (options = {}) =>
   openTv({
     ...options,
-    config: { kidStyle: 'four', kidPuzzleEvery: 0, ...options.config }
+    config: { kidPuzzleEvery: 0, ...options.config }
   });
 
 test('four picks, in the colors and order of the remote, over the video', async () => {
@@ -799,14 +820,13 @@ test('a double press picks, and leaves the puzzle after it alone', async () => {
   tv.close();
 });
 
-test('arrows with OK, or a click, pick from the row as well', async () => {
+test('Left with OK, or a click, picks from the row as well', async () => {
   const tv = await rowTv();
   tv.press(DOWN);
-  tv.press(RIGHT);
-  tv.press(RIGHT);
+  tv.press(LEFT);
   tv.press(LEFT);
   const at = tv.document.querySelector('.ytaf-kid-at');
-  assert.equal(at.getAttribute('data-pick'), 'green');
+  assert.equal(at.getAttribute('data-pick'), 'yellow');
   const wanted = pickId(at);
   tv.press(OK);
   await tv.until(() => tv.mode() === 'off');
@@ -820,31 +840,89 @@ test('arrows with OK, or a click, pick from the row as well', async () => {
   tv.close();
 });
 
-test('the pictures move through scenes, and the menu tells how it went', async () => {
-  const tv = await rowTv({ speed: 5 });
+test("YouTube's thumbnails come first, then clips or scenes", async () => {
+  const tv = await rowTv({ speed: 20, config: { kidCoverTime: 10 } });
   tv.press(DOWN);
-  await tv.until(
-    () => tv.document.querySelectorAll('.ytaf-kid-scene').length === 16
-  );
-  const shown = () =>
-    picks(tv).map((card) =>
-      [...card.querySelectorAll('.ytaf-kid-scene')].findIndex((scene) =>
-        scene.classList.contains('ytaf-kid-scene-on')
-      )
+  const on = () =>
+    picks(tv).map(
+      (card) => card.querySelector('.ytaf-kid-scene-on').style.backgroundImage
     );
-  await tv.until(() => shown().every((n) => n > 0));
+  const covers = on();
+  assert.ok(covers.every((c) => /\/vi\/[\w-]{11}\/hq720\.jpg\?sqp/.test(c)));
   assert.ok(
-    /mq1/.test(picks(tv)[0].innerHTML),
-    'a missing scene comes in its next size'
+    covers.every((c) => /hqdefault\.jpg/.test(c)),
+    'with a spare'
   );
-  parent(tv);
+  await sleep(400);
+  assert.equal(tv.mode(), 'row');
+  assert.deepEqual(on(), covers, 'eight seconds in, nothing has moved');
+  await tv.until(() => on().every((c, i) => c !== covers[i]));
+  const seen = on();
+  tv.picks().forEach((video, i) => {
+    const even = Number(video.slice(-1)) % 2 === 0;
+    assert.match(seen[i], even ? /an_webp/ : /\/[hm]q[123]\.jpg/);
+  });
+  assert.ok(seen.some((c) => /an_webp/.test(c)));
+  tv.press(RIGHT);
   assert.ok(tv.menuOpen());
-  assert.equal(tv.state.paused, false);
   assert.match(
     tv.document.querySelector('.ytaf-kid-menu-foot').textContent,
-    /12 of 12 scenes/
+    /[1-4] of 4 moving clips, (\d+) of \1 scenes/
   );
   tv.close();
+});
+
+test('previews can start at once, and a skipped row loads none', async () => {
+  const tv = await rowTv({ speed: 5, config: { kidCoverTime: 0 } });
+  tv.press(DOWN);
+  tv.press(DOWN);
+  assert.equal(tv.document.querySelectorAll('.ytaf-kid-scene').length, 4);
+  await tv.until(
+    () => tv.document.querySelectorAll('.ytaf-kid-scene').length > 6
+  );
+  assert.ok(
+    !/\/hq1\.jpg/.test(tv.document.querySelector('.ytaf-kid-band').innerHTML),
+    'a missing scene comes in its next size'
+  );
+  tv.close();
+});
+
+test('whatever is pressed, no full-screen picture ever shows', async () => {
+  const keys = [DOWN, DOWN, DOWN, UP, LEFT, RIGHT, OK, BACK, RED, YELLOW, BLUE];
+  const old = {
+    kidStyle: 'one',
+    kidThumbTime: 15,
+    kidPreviewTime: 15,
+    kidPuzzleEvery: 3
+  };
+  const seen = new Set();
+  for (const start of [7, 0]) {
+    // eslint-disable-next-line no-await-in-loop -- one page at a time
+    const tv = await openTv({ start, config: old });
+    let dice = 1;
+    for (let i = 0; i < 400; i++) {
+      dice = (dice * 48271) % 2147483647;
+      tv.press(keys[dice % keys.length]);
+      seen.add(tv.mode());
+      if (tv.mode() === 'loading') {
+        const chosen = tv.document.querySelectorAll('.ytaf-kid-at');
+        assert.equal(chosen.length, 1, 'the chosen pick stays');
+      }
+      if (i % 40 === 39) {
+        tv.state.time = 199.7;
+        tv.fire('timeupdate');
+      }
+      // eslint-disable-next-line no-await-in-loop -- time for things to happen
+      if (dice % 3 === 0) await sleep(dice % 17);
+    }
+    assert.deepEqual(tv.problems, []);
+    tv.close();
+  }
+  assert.deepEqual(
+    [...seen].filter((mode) => !/^(?:off|row|loading|puzzle|wait)$/.test(mode)),
+    []
+  );
+  assert.ok(seen.has('loading') && seen.has('row'));
 });
 
 test('the end of a video brings the row, and one starts by itself', async () => {
@@ -862,25 +940,6 @@ test('the end of a video brings the row, and one starts by itself', async () => 
   tv.fire('timeupdate');
   assert.ok(tv.state.paused, 'it can also end under the row');
   assert.equal(tv.mode(), 'row');
-  tv.close();
-});
-
-test('the menu shows the rows that fit the way of picking', async () => {
-  const tv = await rowTv();
-  parent(tv);
-  const labels = () =>
-    [...tv.document.querySelectorAll('.ytaf-kid-row')]
-      .filter((row) => row.style.display !== 'none')
-      .map((row) => row.firstChild.textContent);
-  assert.ok(labels().includes('If nobody picks'));
-  assert.ok(!labels().includes('Preview plays for'));
-  for (let i = 0; i < 4; i++) tv.press(DOWN);
-  tv.press(OK);
-  assert.ok(!labels().includes('If nobody picks'));
-  assert.ok(labels().includes('Preview plays for'));
-  for (let i = 0; i < 40; i++) tv.press(i % 3 ? DOWN : UP);
-  const on = tv.document.querySelector('.ytaf-kid-row-on');
-  assert.notEqual(on.style.display, 'none');
   tv.close();
 });
 
@@ -927,16 +986,16 @@ test('a held color opens the row and waits until it is let go', async () => {
 test('the menu offers the old jobs of the colors', async () => {
   const tv = await rowTv();
   tv.state.time = 80;
-  parent(tv);
+  await openMenu(tv);
   tv.press(OK);
   assert.ok(!tv.menuOpen());
   assert.equal(tv.state.time, 0, 'starts this video over');
-  parent(tv);
+  await openMenu(tv);
   tv.press(DOWN);
   tv.press(OK);
   await tv.until(() => tv.commands.length === 1);
   assert.ok(tv.commands[0].watchEndpoint.videoId);
-  parent(tv);
+  await openMenu(tv);
   tv.press(DOWN);
   tv.press(DOWN);
   tv.press(OK);

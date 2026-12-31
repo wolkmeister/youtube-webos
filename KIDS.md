@@ -8,14 +8,18 @@ jobs are now rows in that menu.
 
 - **Any color button**, or **Down** while a video is on, brings up four videos over
   the one that is playing. Their frames are red, green, yellow and blue, in the order
-  of the remote, and each moves through still scenes. A TV app can play one video at a
-  time, so these are pictures.
-- The **color of a frame** starts that video. The arrows with OK work too.
+  of the remote.
+- Each shows YouTube's own thumbnail for 10 seconds. After that comes the short
+  moving clip that YouTube makes for many videos, or still scenes from the video in
+  turn. A TV app can play one video at a time, and both of these are pictures. On a
+  slow TV the zoom goes first, and then the clips.
+- The **color of a frame** starts that video. The others step back until it plays.
+  Left goes around the picks and OK starts the marked one.
 - **Down** again swaps in four new picks, Up brings back the four before, and Back
   puts the row away.
 - The press that brings up the row never picks from it. For one second, and for as
   long as the button is held or pressed in a hurry, colors do nothing.
-- When nobody picks for 20 seconds, the row goes away and the video stays on. After a
+- When nobody picks for 30 seconds, the row goes away and the video stays on. After a
   video has ended, the marked pick starts instead.
 - **Color puzzles** come before every few videos. The four color buttons are the
   answers. The arrows with OK, or a click with the pointer, work too.
@@ -26,18 +30,19 @@ jobs are now rows in that menu.
 
 ## Kids menu
 
-Press **Up, Up, Down, Down, Left, Right**, with less than two seconds between
-presses. It works on every screen except during a puzzle, with any setting and on any
-remote. The app shows it when it starts, and so does the bottom of the menu.
+Press **Right** while the four picks are up, on any remote and any screen. Presses that
+follow in a hurry do nothing, the first and last rows wait for OK, and the menu goes
+away after a minute without a press. The app says how to open it when it starts, and so
+does the bottom of the menu.
 
 The first rows do what the colors did before: start the video over, play something
 from the home screen, and play the kids playlist.
 
 Every time and rule above is a row there too: where Down works, where the videos come
-from, how long the row stays, what happens when nobody picks, how often a puzzle comes,
-and which level it uses. "One pick, full screen" brings back the full-screen picture with a
-preview clip. With picks set to off, the colors are shortcuts again and red opens this
-menu. "Ads, SponsorBlock and other settings" opens the app's own settings.
+from, how long the thumbnails show, how long the previews run, what happens when nobody
+picks, how often a puzzle comes, and which level it uses. The bottom tells how many
+clips and scenes the last previews had, and how smoothly they ran. With picks set to
+off, the colors are shortcuts again and red opens this menu. "Ads, SponsorBlock and other settings" opens the app's own settings.
 
 "Set up the color buttons" asks for each color in turn, shows the code that the TV
 sent, and remembers it for the picks and the puzzles. TVs and remotes send different
@@ -50,9 +55,9 @@ down in their lists stops working until the setting is changed back.
 
 ## Settings and updates
 
-LG TVs erase what an app saved when it is updated. `tools/Install-OnTV.ps1` copies the
+LG says that an update erases what an app saved, though some TVs keep it. `tools/Install-OnTV.ps1` copies the
 app's own entries to `%APPDATA%\youtube-webos-kids.json` before it installs, and
-puts them back after. It needs the app to open on the TV for that. If either step
+puts back what is missing after. It needs the app to open on the TV for that. If either step
 fails, the install still finishes and the script says so.
 
 ## Puzzle levels
@@ -81,7 +86,7 @@ alone, and a puzzle is used only when that gives one answer.
 | `src/kid/puzzles.js`    | Makes the puzzles and solves them again as a check  |
 | `src/kid/progress.js`   | Decides the level                                   |
 | `src/kid/settings.js`   | The rows of the menu and their values               |
-| `src/kid/view.js`       | Draws the pictures, previews and puzzles            |
+| `src/kid/view.js`       | Draws the row and the puzzles                       |
 | `src/kid/row.js`        | The row of four picks                               |
 | `src/kid/draw.js`       | Colors and helpers for drawing                      |
 | `tools/kid-settings.js` | Keeps the settings through an install               |

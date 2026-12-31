@@ -1,6 +1,6 @@
 /**
- * Ties the kids features to the YouTube app: the Down button that picks the
- * next video, its previews, the color puzzles, and the kids menu.
+ * Ties the kids features to the YouTube app: the four picks, the color
+ * puzzles, and the kids menu.
  */
 import { configRead } from '../config.js';
 import { ResolveCommandRegistry } from '../app_api';
@@ -105,15 +105,9 @@ let playlistTried = false;
 
 const source = () => (stayInPlaylist ? 'playlist' : configRead('kidSource'));
 
-function nextPick(currentId) {
-  const from = source();
-  // A mix needs the playlist too, so read it before the first pick.
-  if (from === 'mix' && !store.playlist.length && !playlistTried) return null;
-  return store.next(from, currentId);
-}
-
 function nextFew(currentId, howMany) {
   const from = source();
+  // A mix needs the playlist too, so read it before the first picks.
   if (from === 'mix' && !store.playlist.length && !playlistTried) return [];
   return store.nextFew(from, currentId, howMany);
 }
@@ -137,8 +131,6 @@ function loadPlaylist(moved) {
 }
 
 const view = new KidView({
-  ok: () => flow.ok(),
-  down: () => flow.down(),
   color: (name) => answer(name),
   pick: (place) => choose(place)
 });
@@ -155,9 +147,16 @@ const flow = new Flow({
         ? { videoId: pick.id, playlistId: pick.list }
         : { videoId: pick.id }
     ),
-  nextPick,
   nextFew,
   loadMore: loadPlaylist,
+  nothing() {
+    view.say(
+      'No videos to show yet. Open the home screen first, or press Right for ' +
+        'the kids menu.',
+      NOTHING_REST
+    );
+    menuOfferedUntil = Date.now() + NOTHING_REST;
+  },
   makePuzzle() {
     puzzleAt = Date.now();
     return makePuzzle(configRead('kidPuzzleLevel') || progress.level);
@@ -177,12 +176,33 @@ const menu = new KidMenu({
   tryPuzzle: () => flow.tryPuzzle(),
   settings: () => window.ytaf_showOptionsPanel(true),
   rowStats: () => view.rowStats,
-  shortcut: (name) => shortcuts[name]()
+  shortcut: (name) => shortcuts[name](),
+  closed: () => pickAgain && onWatchPage() && flow.open(true)
 });
 
+/** Set when a video had ended, since there is nothing else to go back to. */
+let pickAgain = false;
+
 export function openKidMenu() {
-  parentKeys = [];
+  pickAgain = flow.ended;
+  if (flow.active) flow.cancel();
+  menuRestsUntil = 0;
   menu.show();
+}
+
+/** With no picks to press Right on, the note about that offers the menu. */
+const NOTHING_REST = 6000;
+let menuOfferedUntil = 0;
+
+/** A child may press Right a few times, which must not change a setting. */
+const MENU_REST = 700;
+let menuRestsUntil = 0;
+
+/** Right is the way into the kids menu while the picks are up. */
+function rightForMenu() {
+  menuOfferedUntil = 0;
+  openKidMenu();
+  menuRestsUntil = Date.now() + MENU_REST;
 }
 
 let shortcuts = { restart() {}, skip() {}, playlist() {} };
@@ -225,24 +245,6 @@ const KEYS = {
 
 loadButtons();
 
-/**
- * The way into the kids menu for a parent: these arrows, on any screen but a
- * puzzle. Presses still do their usual work along the way.
- */
-const PARENT_KEYS = ['up', 'up', 'down', 'down', 'left', 'right'];
-const PARENT_GAP = 2000;
-let parentKeys = [];
-let parentAt = 0;
-
-/** @returns {boolean} true when this press finished the parent's shortcut */
-function parentKey(name) {
-  const now = Date.now();
-  if (now - parentAt > PARENT_GAP) parentKeys = [];
-  parentAt = now;
-  parentKeys = [...parentKeys, name].slice(-PARENT_KEYS.length);
-  return parentKeys.join() === PARENT_KEYS.join();
-}
-
 let lastRed = 0;
 
 /** Red opens the kids menu, once per press even if the TV reports it twice. */
@@ -250,7 +252,7 @@ function red() {
   const now = Date.now();
   if (now - lastRed < 150) return;
   lastRed = now;
-  if (menu.visible) menu.hide();
+  if (menu.visible) menu.close();
   else openKidMenu();
 }
 
@@ -297,8 +299,11 @@ function press(name, evt) {
     return true;
   }
   if (menu.visible) {
-    if (name === 'red' && !evt.repeat) red();
-    else if (name) menu.key(name);
+    if (Date.now() < menuRestsUntil) {
+      if (name !== 'back') menuRestsUntil = Date.now() + MENU_REST;
+      else menu.key(name);
+    } else if (name === 'red' && !evt.repeat) red();
+    else if (name === 'up' || name === 'down' || !evt.repeat) menu.key(name);
     return true;
   }
 
@@ -313,9 +318,11 @@ function press(name, evt) {
     return true;
   }
 
-  if (!evt.repeat && parentKey(name)) {
-    flow.cancel();
-    openKidMenu();
+  if (
+    name === 'right' &&
+    (flow.state === 'row' || Date.now() < menuOfferedUntil)
+  ) {
+    rightForMenu();
     return true;
   }
 
@@ -335,8 +342,8 @@ function press(name, evt) {
     else if (name === 'up') moveOn(() => flow.up(), evt);
     else if (name === 'ok') flow.ok();
     else if (name === 'back') return flow.cancel();
+    // Right opens the menu, so Left goes all the way around.
     else if (name === 'left') flow.move(-1);
-    else if (name === 'right') flow.move(1);
     return true;
   }
 
@@ -425,7 +432,7 @@ document.addEventListener(
     if (video !== videoElement() || video.paused || video.seeking) return;
     if (flow.active && flow.state !== 'row') {
       // The first 'playing' can come before YouTube says which video it is.
-      if (flow.state !== 'preview') flow.playing();
+      flow.playing();
       return;
     }
     // Stepping in just before the end keeps YouTube's autoplay from starting.

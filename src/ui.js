@@ -421,5 +421,5 @@ applyUIFixes();
 initHideLogo();
 
 setTimeout(() => {
-  showNotification('Kids menu: Up, Up, Down, Down, Left, Right', 5000, 'red');
+  showNotification('Kids menu: press Down, then Right', 5000, 'red');
 });

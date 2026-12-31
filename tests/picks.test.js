@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PickStore, videosIn } from '../src/kid/picks.js';
 
+const plain = (list) => list.map(({ id, title }) => ({ id, title }));
+
 export const LIST = 'PLkidsList0001';
 const id = (n) => `video${String(n).padStart(6, '0')}`;
 
@@ -79,7 +81,7 @@ test('takes videos and leaves out live, upcoming, Shorts and playlists', () => {
     tile(6),
     tile(1)
   ]);
-  assert.deepEqual(list, [
+  assert.deepEqual(plain(list), [
     { id: id(1), title: 'Title 1' },
     { id: id(6), title: 'Title 6' }
   ]);
@@ -89,7 +91,7 @@ test('falls back to plain ids if YouTube renames its tiles', () => {
   const list = videosIn({
     newThing: [{ go: { watchEndpoint: { videoId: id(1) } } }]
   });
-  assert.deepEqual(list, [{ id: id(1), title: '' }]);
+  assert.deepEqual(plain(list), [{ id: id(1), title: '' }]);
   // A live video that was refused never comes back this way.
   assert.deepEqual(videosIn([tile(2, { style: 'LIVE' })]), []);
 });
@@ -168,4 +170,51 @@ test('four at once are always different', () => {
   few.note(home([tile(1), tile(2), tile(3)]));
   assert.equal(few.nextFew('feed', id(1), 4).length, 2);
   assert.deepEqual(few.nextFew('playlist', null, 4), []);
+});
+
+test('a pick carries only pictures that YouTube has of that video', () => {
+  const store = new PickStore('L');
+  const id = 'abcdefghijk';
+  const at = (url, width) => ({ url, width });
+  const tile = (header) => ({
+    contents: {
+      tvBrowseRenderer: {
+        tileRenderer: {
+          header: { tileHeaderRenderer: header },
+          onSelectCommand: { watchEndpoint: { videoId: id } }
+        }
+      }
+    }
+  });
+  const ours = `https://i.ytimg.com/vi/${id}`;
+  store.note(
+    tile({
+      thumbnail: {
+        thumbnails: [
+          at(`${ours}/default.jpg`, 120),
+          at(`${ours}/hq720.jpg?sqp=-a&rs=b`, 720),
+          at(`${ours}/maxresdefault.jpg`, 1280)
+        ]
+      },
+      movingThumbnail: {
+        thumbnails: [
+          at(`https://i.ytimg.com/an_webp/${id}/mq_6s.webp?du=3`, 320)
+        ]
+      }
+    })
+  );
+  const [pick] = store.nextFew('feed', null, 1);
+  assert.equal(pick.cover, `${ours}/hq720.jpg?sqp=-a&rs=b`);
+  assert.match(pick.clip, /an_webp/);
+
+  const other = new PickStore('L');
+  other.note(
+    tile({
+      thumbnail: { thumbnails: [at('https://example.com/vi/x.jpg', 320)] },
+      onFocusThumbnail: { thumbnails: [at(`${ours}/hq720.jpg")`, 320)] }
+    })
+  );
+  const [bare] = other.nextFew('feed', null, 1);
+  assert.equal(bare.cover, undefined);
+  assert.equal(bare.clip, undefined, 'a still picture is no clip');
 });

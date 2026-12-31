@@ -49,12 +49,14 @@ pnpm run build;   if ($LASTEXITCODE) { throw "Build failed" }
 pnpm run package; if ($LASTEXITCODE) { throw "Package failed" }
 
 Write-Host "== Keeping the kids settings =="
-# An update erases what the app saved. This never stops the install.
+# Some TVs erase what an app saved when it is updated. This never stops the install.
 node tools/kid-settings.js save $Device
+# An app that is still open would go on running the version from before.
+try { pnpm exec ares-launch --close youtube.leanback.v4 } catch { }
 
 Write-Host "== Installing on TV =="
 pnpm run deploy;  if ($LASTEXITCODE) { throw "Install failed" }
 pnpm run launch
 node tools/kid-settings.js restore $Device
 
-Write-Host "Done. YouTube AdFree should now be open on the TV. Down brings up four videos to pick from."
+Write-Host "Done. YouTube AdFree should now be open on the TV. Down brings up four videos to pick from, and Right then opens the kids menu."

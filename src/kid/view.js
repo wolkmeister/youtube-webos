@@ -114,21 +114,15 @@ export function drawPuzzle(puzzle) {
 
 export class KidView {
   #root = null;
-  #art;
-  #title;
-  #bar;
-  #fill;
   #puzzle;
   #picture;
   #buttons = new Map();
   #on;
   #focused = -1;
-  #artFor = null;
   #row;
 
   /**
-   * @param {{ ok(): void, down(): void, color(name: string): void,
-   *   pick(place: number): void }} on
+   * @param {{ color(name: string): void, pick(place: number): void }} on
    */
   constructor(on) {
     this.#on = on;
@@ -137,14 +131,6 @@ export class KidView {
   #build() {
     if (this.#root) return;
     const root = el('ytaf-kid', null);
-
-    this.#art = el('ytaf-kid-art', root);
-    const strip = el('ytaf-kid-strip', root);
-    this.#title = el('ytaf-kid-title', strip);
-    const keys = el('ytaf-kid-keys', strip);
-    this.#key(keys, 'M20 35h60L50 75Z', () => this.#on.down(), 'down');
-    this.#key(keys, 'M32 20v60l48-30Z', () => this.#on.ok(), 'ok');
-    this.#bar = el('ytaf-kid-bar', root);
 
     this.#row = new PickRow(root, (place) => this.#on.pick(place));
 
@@ -162,63 +148,22 @@ export class KidView {
     document.body.appendChild(root);
   }
 
-  #key(parent, d, act, name) {
-    const node = el(`ytaf-kid-key ytaf-kid-key-${name}`, parent);
-    const icon = svg('svg', { viewBox: '0 0 100 100' }, node);
-    svg('path', { d, fill: 'currentColor' }, icon);
-    node.addEventListener('click', act);
-  }
-
   #mode(name) {
     this.#build();
-    if (name !== 'row') this.#row.stop();
+    if (name !== 'row' && name !== 'loading') this.#row.stop();
     this.#root.setAttribute('data-mode', name);
   }
 
-  #countdown(seconds) {
-    empty(this.#bar);
-    this.#fill = null;
-    if (!seconds) return;
-    this.#fill = el('ytaf-kid-fill', this.#bar);
-    // Animates from full to nothing. A new element restarts it each time.
-    this.#fill.style.animationDuration = `${seconds}s`;
-  }
-
-  #setArt(id) {
-    if (this.#artFor === id) return;
-    this.#artFor = id;
-    const base = `https://i.ytimg.com/vi/${id}/`;
-    this.#art.style.backgroundImage = `url("${base}hqdefault.jpg")`;
-    // The big picture is missing for some videos, and YouTube then answers
-    // with a tiny gray one.
-    const big = new Image();
-    big.onload = () => {
-      if (this.#artFor === id && big.naturalWidth > 200) {
-        this.#art.style.backgroundImage = `url("${base}maxresdefault.jpg")`;
-      }
-    };
-    big.src = `${base}maxresdefault.jpg`;
-  }
-
+  /** Nothing to show yet, because the playlist is opening. */
   wait() {
     this.#mode('wait');
-    this.#title.textContent = '';
-    this.#countdown(0);
-  }
-
-  thumb(pick, seconds) {
-    this.#mode('thumb');
-    this.#setArt(pick.id);
-    this.#title.textContent = pick.title;
-    this.#countdown(seconds);
   }
 
   /** Four picks, over the video when it is still playing. */
-  row(picks, { over, way }) {
+  row(picks, { over, way, cover }) {
     this.#mode('row');
     this.#root.setAttribute('data-over', over ? 'video' : 'nothing');
-    this.#countdown(0);
-    this.#row.show(picks, way);
+    this.#row.show(picks, way, cover);
   }
 
   place(at, seconds) {
@@ -234,22 +179,14 @@ export class KidView {
     return this.#row?.stats ?? null;
   }
 
-  loading(pick) {
+  /** The chosen pick stays where it is until its video plays. */
+  loading(at) {
     this.#mode('loading');
-    this.#setArt(pick.id);
-    this.#countdown(0);
+    this.#row.choose(at);
   }
 
-  preview(pick, seconds) {
-    this.#mode('preview');
-    this.#title.textContent = pick.title;
-    this.#countdown(seconds);
-  }
-
-  puzzle(puzzle, pick) {
+  puzzle(puzzle) {
     this.#mode('puzzle');
-    if (pick) this.#setArt(pick.id);
-    this.#countdown(0);
     this.#puzzle.className = 'ytaf-kid-puzzle';
     empty(this.#picture);
     this.#picture.appendChild(drawPuzzle(puzzle));
@@ -314,12 +251,11 @@ export class KidView {
   hide() {
     this.#row?.stop();
     this.#root?.setAttribute('data-mode', 'off');
-    if (this.#bar) this.#countdown(0);
   }
 
-  say(text) {
+  say(text, ms = 4000) {
     const note = el('ytaf-kid-note', document.body);
     note.textContent = text;
-    setTimeout(() => note.remove(), 4000);
+    setTimeout(() => note.remove(), ms);
   }
 }

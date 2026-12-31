@@ -1,43 +1,51 @@
 /**
  * The row of four picks. Each has the color of a button on the remote, in the
- * remote's own order, and moves through still scenes from its video. A TV app
- * can play one video at a time, so these are pictures.
+ * remote's own order. It shows YouTube's thumbnail first. After that comes the
+ * short moving clip that YouTube makes for many videos, or still scenes in turn.
+ * A TV app can play one video at a time, and a clip is a moving picture, so four
+ * of them can run at once.
  */
 import { COLORS } from './puzzles.js';
 import { PAINT, el, empty, svg } from './draw.js';
 
 const SCENES = 3;
-/** Scenes wait this long, so that skipping past a row loads only its covers. */
-const SCENES_AFTER = 500;
+/** Previews load this long before their turn, and never for a skipped row. */
+const LOAD_AHEAD = 4000;
+const LOAD_AFTER = 500;
 /** One picture changes at a time, which is easier on a slow TV. */
 const TICK = 450;
 /** Below this many frames a second, the slow zoom is left out. */
 const SMOOTH = 40;
+/** Below this many without the zoom, clips give way to scenes. */
+const CLIPS_NEED = 20;
+const MEASURE = 2000;
 
 const url = (id, name) => `https://i.ytimg.com/vi/${id}/${name}.jpg`;
 
 /** Loads the first of these pictures that YouTube really has. */
-function load(id, names, done) {
-  const [name, ...others] = names;
+function load(addresses, done) {
+  const [address, ...others] = addresses;
   const image = new Image();
-  const next = () => (others.length ? load(id, others, done) : done(null));
+  const next = () => (others.length ? load(others, done) : done(null));
   image.onload = () => {
     // For a missing picture YouTube sends a gray one, 120 dots wide.
-    if (image.naturalWidth > 120 || !others.length) done(url(id, name));
+    if (image.naturalWidth > 120 || !others.length) done(address);
     else next();
   };
   image.onerror = next;
-  image.src = url(id, name);
+  image.src = address;
 }
 
 export class PickRow {
   #root;
   #cards = [];
   #timers = [];
+  /** What this TV turned out to be too slow for. */
   #calm = false;
+  #noClips = false;
   #onPick;
-  /** What the kids menu tells about the last row. */
-  stats = { wanted: 0, loaded: 0, speed: 0 };
+  /** What the kids menu tells about the last previews. */
+  stats = { wanted: 0, loaded: 0, clips: 0, speed: 0 };
 
   /** @param {(place: number) => void} onPick */
   constructor(parent, onPick) {
@@ -45,8 +53,12 @@ export class PickRow {
     this.#onPick = onPick;
   }
 
-  /** @param {import('./picks.js').Pick[]} picks */
-  show(picks, way) {
+  /**
+   * @param {import('./picks.js').Pick[]} picks
+   * @param {number} way Up or down, for where the row slides in from
+   * @param {number} seconds How long the thumbnails show before the previews
+   */
+  show(picks, way, seconds) {
     this.stop();
     empty(this.#root);
     const holder = el(
@@ -61,56 +73,107 @@ export class PickRow {
       card.addEventListener('click', () => this.#onPick(i));
       const zoom = el('ytaf-kid-zoom', card);
       const cover = el('ytaf-kid-scene ytaf-kid-scene-on', zoom);
-      cover.style.backgroundImage = `url("${url(pick.id, 'hqdefault')}")`;
+      // The second one shows through if the first doesn't load.
+      cover.style.backgroundImage = [pick.cover, url(pick.id, 'hqdefault')]
+        .filter(Boolean)
+        .map((address) => `url("${address}")`)
+        .join(', ');
       const tab = el('ytaf-kid-tab', card);
       tab.style.backgroundColor = PAINT[color];
       const bar = el('ytaf-kid-card-bar', card);
-      return { pick, card, zoom, bar, scenes: [cover], on: 0 };
+      return {
+        pick,
+        card,
+        zoom,
+        bar,
+        cover,
+        scenes: [],
+        clip: null,
+        shown: null,
+        on: -1
+      };
     });
     const more = el('ytaf-kid-more', this.#root);
     const icon = svg('svg', { viewBox: '0 0 100 100' }, more);
     svg('path', { d: 'M20 35h60L50 75Z', fill: 'currentColor' }, icon);
 
-    this.#timers.push(setTimeout(() => this.#loadScenes(), SCENES_AFTER));
-    this.#move();
+    const start = seconds * 1000;
+    this.#after(Math.max(LOAD_AFTER, start - LOAD_AHEAD), () => this.#load());
+    this.#after(start, () => this.#move());
   }
 
-  #loadScenes() {
-    const cards = this.#cards;
+  #after(ms, act) {
+    this.#timers.push(setTimeout(act, ms));
+  }
+
+  #load() {
     // A row that was skipped past never gets here, so it leaves no numbers.
-    this.stats = { ...this.stats, wanted: cards.length * SCENES, loaded: 0 };
+    this.stats = { wanted: 0, loaded: 0, clips: 0, speed: this.stats.speed };
+    const cards = this.#cards;
     for (const card of cards) {
-      for (let n = 1; n <= SCENES; n++) {
-        load(card.pick.id, [`hq${n}`, `mq${n}`, `${n}`], (address) => {
-          if (!address || cards !== this.#cards) return;
-          const scene = el('ytaf-kid-scene', card.zoom);
-          scene.style.backgroundImage = `url("${address}")`;
-          card.scenes.push(scene);
-          this.stats.loaded += 1;
-        });
+      if (!card.pick.clip || this.#noClips) {
+        this.#loadScenes(card);
+        continue;
       }
+      load([card.pick.clip], (address) => {
+        if (cards !== this.#cards) return;
+        if (!address || this.#noClips) {
+          this.#loadScenes(card);
+          return;
+        }
+        card.clip = this.#picture(card, address);
+        this.stats.clips += 1;
+      });
     }
+  }
+
+  #loadScenes(card) {
+    const cards = this.#cards;
+    const { id } = card.pick;
+    this.stats.wanted += SCENES;
+    for (let n = 1; n <= SCENES; n++) {
+      const sizes = [`hq${n}`, `mq${n}`, `${n}`].map((name) => url(id, name));
+      load(sizes, (address) => {
+        if (!address || cards !== this.#cards) return;
+        card.scenes.push(this.#picture(card, address));
+        this.stats.loaded += 1;
+      });
+    }
+  }
+
+  #picture(card, address) {
+    const node = el('ytaf-kid-scene', card.zoom);
+    node.style.backgroundImage = `url("${address}")`;
+    return node;
+  }
+
+  /** Shows one picture of a card, and lets the one before fade. */
+  #turn(card, node) {
+    if (card.shown === node) return;
+    (card.shown ?? card.cover).className = 'ytaf-kid-scene';
+    node.className = 'ytaf-kid-scene ytaf-kid-scene-on';
+    card.shown = node;
   }
 
   #move() {
+    const cards = this.#cards;
     let turn = 0;
-    this.#timers.push(
-      setInterval(() => {
-        const card = this.#cards[turn++ % this.#cards.length];
-        if (!card || card.scenes.length < 2) return;
-        card.scenes[card.on].className = 'ytaf-kid-scene';
+    const next = () => {
+      const card = cards[turn++ % cards.length];
+      if (card.clip) this.#turn(card, card.clip);
+      else if (card.scenes.length) {
         card.on = (card.on + 1) % card.scenes.length;
-        card.scenes[card.on].className = 'ytaf-kid-scene ytaf-kid-scene-on';
-      }, TICK)
-    );
-    if (this.#calm) return;
-    for (const { zoom } of this.#cards) {
-      zoom.className = 'ytaf-kid-zoom ytaf-kid-zooming';
-    }
-    this.#measure();
+        this.#turn(card, card.scenes[card.on]);
+        if (!this.#calm) card.zoom.className = 'ytaf-kid-zoom ytaf-kid-zooming';
+      }
+    };
+    next();
+    this.#timers.push(setInterval(next, TICK));
+    // Once every card had a turn, so that all of them move.
+    this.#after(TICK * cards.length, () => this.#measure());
   }
 
-  /** Counts drawn frames for a while, and drops the zoom on a slow TV. */
+  /** Counts drawn frames for a while, and does less on a slow TV. */
   #measure() {
     const cards = this.#cards;
     const start = performance.now();
@@ -118,16 +181,34 @@ export class PickRow {
     const count = (now) => {
       if (cards !== this.#cards) return;
       frames += 1;
-      if (now - start < 2000) {
+      if (now - start < MEASURE) {
         requestAnimationFrame(count);
         return;
       }
       this.stats.speed = Math.round((frames * 1000) / (now - start));
-      if (this.stats.speed >= SMOOTH) return;
-      this.#calm = true;
-      for (const { zoom } of cards) zoom.className = 'ytaf-kid-zoom';
+      this.#ease(this.stats.speed);
     };
     requestAnimationFrame(count);
+  }
+
+  #ease(speed) {
+    if (speed >= SMOOTH) return;
+    if (!this.#calm) {
+      this.#calm = true;
+      for (const { zoom } of this.#cards) zoom.className = 'ytaf-kid-zoom';
+      this.#measure();
+      return;
+    }
+    if (speed >= CLIPS_NEED || this.#noClips) return;
+    this.#noClips = true;
+    this.stats.clips = 0;
+    for (const card of this.#cards) {
+      if (!card.clip) continue;
+      this.#turn(card, card.cover);
+      card.zoom.removeChild(card.clip);
+      card.clip = null;
+      this.#loadScenes(card);
+    }
   }
 
   /** Marks the pick that OK would start, with its countdown if it has one. */
@@ -138,6 +219,12 @@ export class PickRow {
       if (i !== at || !seconds) return;
       el('ytaf-kid-fill', bar).style.animationDuration = `${seconds}s`;
     });
+  }
+
+  /** This one is starting, so the row stands still and waits. */
+  choose(at) {
+    this.place(at, 0);
+    this.stop();
   }
 
   stop() {

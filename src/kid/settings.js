@@ -15,15 +15,6 @@ export const KID_SETTINGS = [
     ]
   },
   {
-    key: 'kidStyle',
-    label: 'It shows',
-    default: 'four',
-    values: [
-      ['four', 'Four picks, one per color'],
-      ['one', 'One pick, full screen']
-    ]
-  },
-  {
     key: 'kidSource',
     label: 'Videos come from',
     default: 'feed',
@@ -34,16 +25,23 @@ export const KID_SETTINGS = [
     ]
   },
   {
+    key: 'kidCoverTime',
+    label: "YouTube's thumbnails show for",
+    default: 10,
+    values: [
+      [0, 'Straight to previews'],
+      ...[3, 5, 10, 15, 20, 30].map(seconds)
+    ]
+  },
+  {
     key: 'kidRowTime',
-    label: 'The four picks stay up for',
-    onlyFor: 'four',
+    label: 'Then moving previews run for',
     default: 20,
     values: [10, 15, 20, 30, 60].map(seconds)
   },
   {
     key: 'kidRowEnd',
     label: 'If nobody picks',
-    onlyFor: 'four',
     default: 'keep',
     values: [
       ['keep', 'The video stays on'],
@@ -51,25 +49,11 @@ export const KID_SETTINGS = [
     ]
   },
   {
-    key: 'kidThumbTime',
-    onlyFor: 'one',
-    label: 'Picture stays up for',
-    default: 5,
-    values: [3, 5, 8, 10, 15, 20].map(seconds)
-  },
-  {
-    key: 'kidPreviewTime',
-    onlyFor: 'one',
-    label: 'Preview plays for',
-    default: 10,
-    values: [[0, 'No preview'], ...[5, 10, 15, 20, 30].map(seconds)]
-  },
-  {
     key: 'kidAtEnd',
     label: 'When a video ends',
     default: true,
     values: [
-      [true, 'Show the next pick'],
+      [true, 'Show four picks'],
       [false, "YouTube's autoplay"]
     ]
   },

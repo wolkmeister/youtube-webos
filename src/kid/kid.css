@@ -15,97 +15,10 @@
   display: none;
 }
 
-/* The video itself shows through during a preview, and above the four picks. */
-.ytaf-kid[data-mode='row'][data-over='video'],
-.ytaf-kid[data-mode='preview'] {
+/* The video itself shows through above the four picks. */
+.ytaf-kid[data-over='video'][data-mode='row'],
+.ytaf-kid[data-over='video'][data-mode='loading'] {
   background: transparent;
-}
-
-.ytaf-kid-art {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background-position: center;
-  background-size: cover;
-}
-
-[data-mode='wait'] .ytaf-kid-art,
-[data-mode='row'] .ytaf-kid-art,
-[data-mode='preview'] .ytaf-kid-art {
-  display: none;
-}
-
-[data-mode='puzzle'] .ytaf-kid-art {
-  opacity: 0.18;
-}
-
-.ytaf-kid-strip {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 20vh;
-  background: rgba(10, 12, 18, 0.82);
-}
-
-[data-mode='row'] .ytaf-kid-strip,
-[data-mode='row'] .ytaf-kid-bar,
-[data-mode='puzzle'] .ytaf-kid-strip,
-[data-mode='puzzle'] .ytaf-kid-bar {
-  display: none;
-}
-
-.ytaf-kid-title {
-  position: absolute;
-  left: 5vw;
-  top: 5vh;
-  width: 62vw;
-  max-height: 12vh;
-  overflow: hidden;
-  font-size: 4.4vh;
-  line-height: 6vh;
-}
-
-.ytaf-kid-keys {
-  position: absolute;
-  right: 5vw;
-  top: 4vh;
-  white-space: nowrap;
-  font-size: 0;
-}
-
-.ytaf-kid-key {
-  display: inline-block;
-  width: 12vh;
-  height: 12vh;
-  margin-left: 2.5vh;
-  border-radius: 6vh;
-  box-sizing: border-box;
-  padding: 2vh;
-  background: #fff;
-  color: #10131a;
-  cursor: pointer;
-}
-
-.ytaf-kid-key svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.ytaf-kid-key-down {
-  animation: ytaf-kid-nod 1.6s ease-in-out infinite;
-}
-
-.ytaf-kid-bar {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 20vh;
-  height: 1.6vh;
-  background: rgba(255, 255, 255, 0.25);
 }
 
 .ytaf-kid-fill {
@@ -131,7 +44,8 @@
   );
 }
 
-[data-mode='row'] .ytaf-kid-band {
+[data-mode='row'] .ytaf-kid-band,
+[data-mode='loading'] .ytaf-kid-band {
   display: block;
 }
 
@@ -203,6 +117,17 @@
 
 .ytaf-kid-scene-on {
   opacity: 1;
+}
+
+/* While a video starts, its pick stays and the others step back. */
+[data-mode='loading'] .ytaf-kid-card,
+[data-mode='loading'] .ytaf-kid-more {
+  opacity: 0.12;
+}
+
+[data-mode='loading'] .ytaf-kid-at {
+  opacity: 1;
+  animation: ytaf-kid-hop 0.8s ease-in-out infinite;
 }
 
 /* A color button like the ones on the remote. */

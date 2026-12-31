@@ -11,7 +11,31 @@ const MAX_HOME = 300;
 const MAX_PLAYLIST = 200;
 const MAX_RELATED = 6;
 
-/** @typedef {{ id: string, title: string, list?: string }} Pick */
+/**
+ * `cover` is the thumbnail that YouTube lists for the video, and `clip` its own
+ * short moving one, which not every video has.
+ * @typedef {{ id: string, title: string, list?: string, cover?: string,
+ *   clip?: string }} Pick
+ */
+
+/** Which pictures of a video these are, by the folder in their address. */
+const COVER = 'vi|vi_webp';
+const CLIP = 'an|an_webp';
+
+/** The widest one that fits a pick, if it is YouTube's picture of this video. */
+function pictureIn(list, id, folder) {
+  const mine = new RegExp(
+    `^https://i\\d?\\.ytimg\\.com/(?:${folder})/${id}/[\\w./?=&%-]+$`
+  );
+  const good = (Array.isArray(list) ? list : []).filter((p) =>
+    mine.test(p?.url ?? '')
+  );
+  const fits = good.filter((p) => !(p.width > 720));
+  return (fits.length ? fits : good).reduce(
+    (best, p) => (best && (best.width ?? 0) >= (p.width ?? 0) ? best : p),
+    null
+  )?.url;
+}
 
 function textOf(value) {
   if (typeof value === 'string') return value;
@@ -46,9 +70,14 @@ function fromTile(tile) {
     const style = overlay?.thumbnailOverlayTimeStatusRenderer?.style;
     if (SKIP_STYLES.has(style)) return null;
   }
+  const header = tile.header?.tileHeaderRenderer;
   return {
     id,
-    title: textOf(tile.metadata?.tileMetadataRenderer?.title)
+    title: textOf(tile.metadata?.tileMetadataRenderer?.title),
+    cover: pictureIn(header?.thumbnail?.thumbnails, id, COVER),
+    clip:
+      pictureIn(header?.movingThumbnail?.thumbnails, id, CLIP) ??
+      pictureIn(header?.onFocusThumbnail?.thumbnails, id, CLIP)
   };
 }
 
@@ -83,7 +112,11 @@ export function videosIn(root, skipKey) {
       } else if (/VideoRenderer$/.test(key) && VIDEO_ID.test(value.videoId)) {
         const title = textOf(value.title);
         if (!good.has(value.videoId)) {
-          good.set(value.videoId, { id: value.videoId, title });
+          good.set(value.videoId, {
+            id: value.videoId,
+            title,
+            cover: pictureIn(value.thumbnail?.thumbnails, value.videoId, COVER)
+          });
         }
       } else {
         if (key === 'watchEndpoint' && VIDEO_ID.test(value.videoId)) {
@@ -126,7 +159,14 @@ export class PickStore {
     this.#playlist = list
       .filter((p) => VIDEO_ID.test(p?.id ?? ''))
       .slice(0, MAX_PLAYLIST)
-      .map((p) => ({ id: p.id, title: textOf(p.title), list: this.#listId }));
+      .map((p) => ({
+        id: p.id,
+        title: textOf(p.title),
+        list: this.#listId,
+        // These may come out of storage, so they are checked again.
+        cover: pictureIn([{ url: p.cover }], p.id, COVER),
+        clip: pictureIn([{ url: p.clip }], p.id, CLIP)
+      }));
   }
 
   /**

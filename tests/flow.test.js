@@ -1,15 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Flow, previewPoint } from '../src/kid/flow.js';
+import { Flow } from '../src/kid/flow.js';
 
 /** A stand-in for the TV: a clock, a player and a list of what was shown. */
 function tv(settings = {}, options = {}) {
   const config = {
-    kidStyle: 'one',
-    kidRowTime: 20,
+    kidCoverTime: 5,
+    kidRowTime: 15,
     kidRowEnd: 'keep',
-    kidThumbTime: 5,
-    kidPreviewTime: 10,
     kidPuzzleEvery: 0,
     kidFromStart: true,
     ...settings
@@ -71,11 +69,11 @@ function tv(settings = {}, options = {}) {
       v.playing = true;
       t.flow.playing();
     },
-    nextPick: options.nextPick ?? (() => ({ id: `v${++n}`, title: '' })),
     nextFew:
       options.nextFew ??
       ((_id, howMany) =>
         Array.from({ length: howMany }, () => ({ id: `v${++n}`, title: '' }))),
+    nothing: () => log.push('nothing'),
     loadMore: options.loadMore ?? (async () => false),
     makePuzzle: () => ({ answer: 'red', choices: ['red', 'blue'] }),
     record: (first) => t.results.push(first),
@@ -87,9 +85,7 @@ function tv(settings = {}, options = {}) {
         ),
       place: (at, seconds) => (t.place = [at, seconds]),
       cover: () => log.push('cover'),
-      thumb: (p, s) => log.push(`thumb ${p.id} ${s}`),
-      loading: (p) => log.push(`loading ${p.id}`),
-      preview: (p, s) => log.push(`preview ${p.id} ${s}`),
+      loading: (at) => log.push(`loading ${at}`),
       puzzle: () => log.push('puzzle'),
       miss: (c) => log.push(`miss ${c}`),
       hint: (c) => log.push(`hint ${c}`),
@@ -102,121 +98,26 @@ function tv(settings = {}, options = {}) {
   return t;
 }
 
-test('picture, preview, then the video from its beginning', async () => {
-  const t = tv();
-  t.flow.down();
-  assert.equal(t.shown(), 'thumb v1 5');
-  assert.equal(t.video.playing, false);
-  await t.pass(4999);
-  assert.equal(t.video.id, 'old');
-  await t.pass(1);
-  assert.equal(t.shown(), 'preview v1 10');
-  assert.equal(t.video.time, 60, 'the preview starts a fifth of the way in');
-  t.video.time = 70;
-  await t.pass(10000);
-  assert.equal(t.flow.state, 'idle');
-  assert.equal(t.video.time, 0);
-  assert.equal(t.video.playing, true);
-  assert.equal(t.shown(), 'hide');
-  assert.equal(t.timers.size, 0);
-});
-
-test('Down shows a new picture each time and starts its countdown over', async () => {
-  const t = tv();
-  t.flow.down();
-  await t.pass(4000);
-  t.flow.down();
-  await t.pass(4000);
-  t.flow.down();
-  assert.equal(t.shown(), 'thumb v3 5');
-  assert.equal(t.log.filter((x) => x.startsWith('play')).length, 0);
-  await t.pass(5000);
-  assert.equal(t.video.id, 'v3');
-  t.flow.down();
-  assert.equal(t.shown(), 'thumb v4 5');
-  assert.equal(t.video.playing, false, 'the preview stops');
-});
-
-test('Up goes back to the picture before', async () => {
-  const t = tv();
-  t.flow.down();
-  t.flow.up();
-  assert.equal(t.shown(), 'thumb v1 5');
-  t.flow.down();
-  t.flow.down();
-  t.flow.up();
-  assert.equal(t.shown(), 'thumb v2 5');
-  t.flow.up();
-  assert.equal(t.shown(), 'thumb v1 5');
-  await t.pass(5000);
-  assert.equal(t.video.id, 'v1');
-});
-
-test('OK skips what is left of the wait', async () => {
-  const t = tv();
-  t.flow.down();
-  t.flow.ok();
-  assert.equal(t.flow.state, 'idle');
-  assert.equal(t.video.id, 'v1');
-  assert.ok(!t.log.some((x) => x.startsWith('preview')));
-
-  t.flow.down();
-  await t.pass(5000);
-  assert.equal(t.flow.state, 'preview');
-  t.flow.ok();
-  assert.equal(t.flow.state, 'idle');
-  assert.equal(t.video.time, 0);
-});
-
-test('the times in the menu are used, and the preview can be off', async () => {
-  const t = tv({ kidThumbTime: 3, kidPreviewTime: 0 });
-  t.flow.down();
-  await t.pass(3000);
-  assert.equal(t.flow.state, 'idle');
-  assert.equal(t.video.id, 'v1');
-  assert.equal(t.video.time, 0);
-});
-
-test('Back returns to the old video at the same spot', async () => {
-  const t = tv();
-  t.flow.down();
-  assert.equal(t.flow.cancel(), true);
-  assert.equal(t.video.playing, true);
-  assert.equal(t.video.time, 50);
-
-  t.flow.down();
-  await t.pass(5000);
-  assert.equal(t.flow.state, 'preview');
-  assert.equal(t.flow.cancel(), true);
-  assert.equal(t.video.id, 'old');
-  assert.equal(t.video.time, 50);
-  assert.equal(t.flow.state, 'idle');
-  await t.pass(60000);
-  assert.equal(t.video.id, 'old', 'nothing else starts later');
-});
-
 test('Back after a video ended is left to YouTube', async () => {
   const t = tv();
   t.flow.open(true);
   assert.equal(t.flow.cancel(), false);
 });
 
-test('a puzzle comes before every 2nd video, and previews are not counted', async () => {
+test('a puzzle comes before every 2nd video, and other keys do not skip it', async () => {
   const t = tv({ kidPuzzleEvery: 2 });
   t.flow.down();
-  await t.pass(5000);
-  t.flow.down();
-  await t.pass(15000);
+  t.flow.ok();
   assert.equal(t.flow.state, 'idle', 'first video, no puzzle');
 
   t.flow.down();
-  await t.pass(15000);
+  t.flow.ok();
   assert.equal(t.flow.state, 'puzzle');
   assert.equal(t.video.playing, false);
   t.flow.down();
   t.flow.up();
   t.flow.ok();
-  assert.equal(t.flow.state, 'puzzle', 'other keys do not skip it');
+  assert.equal(t.flow.state, 'puzzle');
 
   t.flow.answer('green');
   assert.equal(t.shown(), 'puzzle', 'a color that is not offered does nothing');
@@ -234,7 +135,7 @@ test('a puzzle comes before every 2nd video, and previews are not counted', asyn
   assert.equal(t.video.playing, true);
 
   t.flow.down();
-  await t.pass(15000);
+  t.flow.ok();
   assert.equal(t.flow.state, 'idle', 'the count starts over');
 });
 
@@ -285,23 +186,29 @@ test('a video that will not start gives way, and three stop the search', async (
   const t = tv();
   t.starts = false;
   t.flow.down();
-  await t.pass(5000 + 12000);
-  assert.equal(t.shown(), 'thumb v2 5');
-  await t.pass((5000 + 12000) * 2);
+  t.flow.ok();
+  assert.equal(t.shown(), 'play v1');
+  await t.pass(12000);
+  assert.equal(t.shown(), 'row v5,v6,v7,v8 alone 1');
+  t.flow.ok();
+  await t.pass(12000);
+  t.flow.ok();
+  t.starts = true;
+  await t.pass(12000);
   assert.equal(t.flow.state, 'idle');
   assert.ok(t.log.some((x) => x.startsWith('say')));
   assert.equal(t.video.playing, true, 'the old video goes on');
   assert.equal(t.timers.size, 0);
 });
 
-test('YouTube starting something under the picture is paused again', () => {
+test('YouTube starting something under the picks is paused once they are alone', () => {
   const t = tv();
-  t.flow.down();
+  t.flow.open(true);
   t.video.id = 'autoplay';
   t.video.playing = true;
   t.flow.playing();
   assert.equal(t.video.playing, false);
-  assert.equal(t.flow.state, 'thumb');
+  assert.equal(t.flow.state, 'row');
 });
 
 test('any half-watched video starts over, once', () => {
@@ -322,32 +229,34 @@ test('any half-watched video starts over, once', () => {
   assert.equal(off.video.time, 200);
 });
 
-test('with no videos known it says so and carries on', async () => {
-  const t = tv({}, { nextPick: () => null });
+test('with no videos known it says so, and the video never stops', async () => {
+  const t = tv({}, { nextFew: () => [] });
   t.flow.down();
+  assert.equal(t.video.playing, true);
   await t.pass(0);
   await t.pass(0);
   assert.equal(t.flow.state, 'idle');
   assert.equal(t.video.playing, true);
-  assert.ok(t.log.some((x) => x.startsWith('say No videos')));
+  assert.deepEqual(t.log, ['hide', 'nothing']);
 });
 
 test('it can wait for the playlist, and Back during the wait wins', async () => {
   let ready = false;
   let release;
   const options = {
-    nextPick: () => (ready ? { id: 'p1', title: '' } : null),
-    loadMore: () => new Promise((r) => (release = r))
+    nextFew: () => (ready ? [{ id: 'p1', title: '' }] : []),
+    loadMore: (moved) => {
+      moved();
+      return new Promise((r) => (release = r));
+    }
   };
   const t = tv({}, options);
   t.flow.down();
   assert.equal(t.shown(), 'wait');
   ready = true;
   release(true);
-  await t.pass(0);
-  await t.pass(0);
   await new Promise((r) => setImmediate(r));
-  assert.equal(t.shown(), 'thumb p1 5');
+  assert.equal(t.shown(), 'row p1 alone 1');
 
   ready = false;
   const u = tv({}, options);
@@ -360,18 +269,8 @@ test('it can wait for the playlist, and Back during the wait wins', async () => 
   assert.equal(u.shown(), 'hide');
 });
 
-test('previews of short or endless videos start at the beginning', () => {
-  assert.equal(previewPoint(45), 0);
-  assert.equal(previewPoint(NaN), 0);
-  assert.equal(previewPoint(Infinity), 0);
-  assert.equal(previewPoint(300), 60);
-  assert.equal(previewPoint(7200), 120);
-});
-
-const FOUR = { kidStyle: 'four' };
-
 test('four picks come up while the video keeps playing, and time puts them away', async () => {
-  const t = tv(FOUR);
+  const t = tv();
   t.flow.down();
   assert.equal(t.shown(), 'row v1,v2,v3,v4 over 1');
   assert.equal(t.video.playing, true);
@@ -385,7 +284,7 @@ test('four picks come up while the video keeps playing, and time puts them away'
 });
 
 test('a color starts its pick from the beginning, with a puzzle when due', async () => {
-  const t = tv({ ...FOUR, kidPuzzleEvery: 2 });
+  const t = tv({ kidPuzzleEvery: 2 });
   t.flow.down();
   t.flow.choose(2);
   assert.equal(t.flow.state, 'idle');
@@ -401,7 +300,7 @@ test('a color starts its pick from the beginning, with a puzzle when due', async
 });
 
 test('Down brings four new ones and Up the four before', () => {
-  const t = tv(FOUR);
+  const t = tv();
   t.flow.down();
   t.flow.down();
   assert.equal(t.shown(), 'row v5,v6,v7,v8 over 1');
@@ -412,23 +311,37 @@ test('Down brings four new ones and Up the four before', () => {
   assert.equal(t.video.playing, true);
 });
 
-test('arrows move along the row, stop at its ends, and give more time', async () => {
-  const t = tv(FOUR);
+test('Left goes around the row, and each press gives more time', async () => {
+  const t = tv();
   t.flow.down();
-  assert.equal(t.flow.move(-1), false);
-  assert.equal(t.flow.move(1), true);
+  t.flow.move(-1);
+  assert.deepEqual(t.place, [3, 0]);
   await t.pass(15000);
-  assert.equal(t.flow.move(1), true);
+  t.flow.move(-1);
   await t.pass(15000);
   assert.equal(t.flow.state, 'row');
-  t.flow.move(1);
-  assert.equal(t.flow.move(1), false);
+  t.flow.move(-1);
+  t.flow.move(-1);
+  t.flow.move(-1);
+  assert.deepEqual(t.place, [3, 0]);
   t.flow.ok();
+  assert.ok(t.log.includes('loading 3'));
   assert.equal(t.video.id, 'v4');
 });
 
+test('it tells when the picks stand in for a video that ended', () => {
+  const t = tv();
+  assert.equal(t.flow.ended, false);
+  t.flow.down();
+  assert.equal(t.flow.ended, false);
+  t.flow.ranOut();
+  assert.equal(t.flow.ended, true);
+  t.flow.cancel();
+  assert.equal(t.flow.ended, false);
+});
+
 test('Back puts the row away without touching the video, even a paused one', () => {
-  const t = tv(FOUR);
+  const t = tv();
   t.video.playing = false;
   t.flow.down();
   assert.equal(t.flow.cancel(), true);
@@ -437,7 +350,7 @@ test('Back puts the row away without touching the video, even a paused one', () 
 });
 
 test('Back while a pick is starting returns to the spot when it was chosen', () => {
-  const t = tv(FOUR);
+  const t = tv();
   t.flow.down();
   t.video.time = 64;
   t.starts = false;
@@ -450,7 +363,7 @@ test('Back while a pick is starting returns to the spot when it was chosen', () 
 });
 
 test('at the end of a video, or by choice, one starts by itself', async () => {
-  const t = tv(FOUR);
+  const t = tv();
   t.flow.open(true);
   assert.equal(t.shown(), 'row v1,v2,v3,v4 alone 1');
   assert.equal(t.video.playing, false);
@@ -458,7 +371,7 @@ test('at the end of a video, or by choice, one starts by itself', async () => {
   await t.pass(20000);
   assert.equal(t.video.id, 'v1');
 
-  const u = tv({ ...FOUR, kidRowEnd: 'start' });
+  const u = tv({ kidRowEnd: 'start' });
   u.flow.down();
   u.flow.move(1);
   await u.pass(20000);
@@ -466,7 +379,7 @@ test('at the end of a video, or by choice, one starts by itself', async () => {
 });
 
 test('the video can run out under the row', async () => {
-  const t = tv(FOUR);
+  const t = tv();
   t.flow.down();
   t.flow.ranOut();
   assert.equal(t.shown(), 'cover');
@@ -477,7 +390,7 @@ test('the video can run out under the row', async () => {
 });
 
 test('YouTube moving on under the row is let be', () => {
-  const t = tv(FOUR);
+  const t = tv();
   t.flow.down();
   Object.assign(t.video, { id: 'auto', time: 90 });
   t.flow.playing();
@@ -488,7 +401,7 @@ test('YouTube moving on under the row is let be', () => {
 });
 
 test('a short row ignores the colors it has no pick for', () => {
-  const t = tv(FOUR, { nextFew: () => [{ id: 'a', title: '' }] });
+  const t = tv({}, { nextFew: () => [{ id: 'a', title: '' }] });
   t.flow.down();
   t.flow.choose(3);
   assert.equal(t.flow.state, 'row');

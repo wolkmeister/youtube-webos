@@ -14,6 +14,8 @@ const SHORTCUTS = [
 
 /** Rows on the screen at once. */
 const PAGE = 13;
+/** A child may end up here, so without a press the menu goes away. */
+const IDLE = 60000;
 
 export class KidMenu {
   #root = null;
@@ -30,11 +32,12 @@ export class KidMenu {
   /** @type {number} Which color is being learned, or -1 */
   #learning = -1;
   #buttons = {};
+  #timer;
 
   /**
    * @param {{ progress(): object, reset(): void, tryPuzzle(): void,
    *   settings(): void, rowStats(): object | null,
-   *   shortcut(name: string): void }} on
+   *   shortcut(name: string): void, closed(): void }} on
    */
   constructor(on) {
     this.#on = on;
@@ -58,7 +61,8 @@ export class KidMenu {
     this.#list = document.createElement('div');
     root.appendChild(this.#list);
 
-    const add = (label, act, value, onlyFor) => {
+    /** `act` gets 1 or -1 from the arrows, and 0 from OK or a click. */
+    const add = (label, act, value) => {
       const row = document.createElement('div');
       row.className = 'ytaf-kid-row';
       row.textContent = label;
@@ -68,15 +72,15 @@ export class KidMenu {
       const index = this.#rows.length;
       row.addEventListener('click', () => {
         this.#move(index);
-        act(1);
+        act(0);
       });
       this.#list.appendChild(row);
-      this.#rows.push({ row, right, act, value, onlyFor });
+      this.#rows.push({ row, right, act, value });
     };
 
     for (const [name, label] of SHORTCUTS) {
       add(label, (step) => {
-        if (step < 0) return;
+        if (step) return;
         this.hide();
         this.#on.shortcut(name);
       });
@@ -86,30 +90,29 @@ export class KidMenu {
         setting.label,
         (step) => {
           const now = configRead(setting.key);
-          configWrite(setting.key, stepValue(setting, now, step));
+          configWrite(setting.key, stepValue(setting, now, step || 1));
           this.#refresh();
         },
-        () => valueLabel(setting, configRead(setting.key)),
-        setting.onlyFor
+        () => valueLabel(setting, configRead(setting.key))
       );
     }
     add('Try a puzzle now', (step) => {
-      if (step < 0) return;
+      if (step) return;
       this.hide();
       this.#on.tryPuzzle();
     });
     add('Set up the color buttons', (step) => {
-      if (step > 0) this.#teach(0);
+      if (!step) this.#teach(0);
     });
     add('Ads, SponsorBlock and other settings', (step) => {
-      if (step < 0) return;
+      if (step) return;
       this.hide();
       this.#on.settings();
     });
     add(
       'Start puzzle progress over',
       (step) => {
-        if (step < 0) return;
+        if (step) return;
         if (this.#sure) this.#on.reset();
         this.#sure = !this.#sure;
         this.#refresh();
@@ -133,23 +136,17 @@ export class KidMenu {
     this.#root = root;
   }
 
-  /** Some rows belong to one of the two ways of picking. */
-  #fits(i) {
-    const { onlyFor } = this.#rows[i];
-    return !onlyFor || onlyFor === configRead('kidStyle');
-  }
-
   #refresh() {
-    const open = this.#rows.map((_, i) => i).filter((i) => this.#fits(i));
-    const at = open.indexOf(this.#at);
+    clearTimeout(this.#timer);
+    this.#timer = setTimeout(() => this.close(), IDLE);
+    const count = this.#rows.length;
     const top = Math.min(
-      Math.max(0, at - Math.floor(PAGE / 2)),
-      Math.max(0, open.length - PAGE)
+      Math.max(0, this.#at - Math.floor(PAGE / 2)),
+      Math.max(0, count - PAGE)
     );
-    const page = open.slice(top, top + PAGE);
-    this.#title.textContent = `Kids menu (${at + 1} of ${open.length})`;
+    this.#title.textContent = `Kids menu (${this.#at + 1} of ${count})`;
     this.#rows.forEach(({ row, right, value }, i) => {
-      row.style.display = page.includes(i) ? 'block' : 'none';
+      row.style.display = i >= top && i < top + PAGE ? 'block' : 'none';
       right.textContent = value ? value() : '';
       row.className =
         i === this.#at ? 'ytaf-kid-row ytaf-kid-row-on' : 'ytaf-kid-row';
@@ -159,7 +156,7 @@ export class KidMenu {
       `Puzzle level ${level} of ${LEVELS.length} (${LEVELS[level - 1]}). ` +
       `${solved} solved, ${first} on the first press. ` +
       'Left and Right change a setting, and Back closes this menu. ' +
-      'To open it: Up, Up, Down, Down, Left, Right.' +
+      'To open it: Right while the four picks are up.' +
       this.#rowReport();
     this.#list.style.display = 'block';
     this.#lesson.style.display = 'none';
@@ -170,11 +167,15 @@ export class KidMenu {
     const stats = this.#on.rowStats();
     if (!stats?.wanted) return '';
     const speed = stats.speed ? `, ${stats.speed} frames a second` : '';
-    return ` Last row: ${stats.loaded} of ${stats.wanted} scenes${speed}.`;
+    return (
+      ` Last previews: ${stats.clips} of 4 moving clips, ` +
+      `${stats.loaded} of ${stats.wanted} scenes${speed}.`
+    );
   }
 
   /** Asks for one color button after another. */
   #teach(index, note = '') {
+    clearTimeout(this.#timer);
     if (index === 0 && !note) this.#buttons = {};
     this.#learning = index;
     if (index >= COLOR_NAMES.length) {
@@ -212,10 +213,8 @@ export class KidMenu {
 
   #move(to) {
     if (to !== this.#at) this.#sure = false;
-    const step = to < this.#at ? -1 : 1;
     const wrap = (i) => (i + this.#rows.length) % this.#rows.length;
     this.#at = wrap(to);
-    while (!this.#fits(this.#at)) this.#at = wrap(this.#at + step);
     this.#refresh();
   }
 
@@ -228,8 +227,15 @@ export class KidMenu {
   }
 
   hide() {
+    clearTimeout(this.#timer);
     this.#learning = -1;
     if (this.#root) this.#root.style.display = 'none';
+  }
+
+  /** For closing it, as opposed to choosing something in it. */
+  close() {
+    this.hide();
+    this.#on.closed();
   }
 
   /** @param {'up' | 'down' | 'left' | 'right' | 'ok' | 'back'} name */
@@ -237,7 +243,8 @@ export class KidMenu {
     if (name === 'up') this.#move(this.#at - 1);
     else if (name === 'down') this.#move(this.#at + 1);
     else if (name === 'left') this.#rows[this.#at].act(-1);
-    else if (name === 'right' || name === 'ok') this.#rows[this.#at].act(1);
-    else if (name === 'back') this.hide();
+    else if (name === 'right') this.#rows[this.#at].act(1);
+    else if (name === 'ok') this.#rows[this.#at].act(0);
+    else if (name === 'back') this.close();
   }
 }
