@@ -162,20 +162,23 @@
 .ytaf-kid-card {
   position: relative;
   display: inline-block;
-  width: 21vw;
-  height: 12.4vw;
-  margin: 0 1vw;
+  width: 21.2vw;
+  height: 13.25vw;
+  margin: 0 0.9vw;
   box-sizing: border-box;
-  border: 0.7vw solid;
-  border-radius: 1.4vw;
+  border: 1.5vw solid;
+  border-radius: 2.2vw;
   overflow: hidden;
   background: #20242d;
   cursor: pointer;
 }
 
 .ytaf-kid-at {
-  box-shadow: 0 0 0 0.5vw #fff;
-  transform: scale(1.06);
+  /* The dark ring keeps white apart from the color, above all from yellow. */
+  box-shadow:
+    0 0 0 0.35vw #0a0c12,
+    0 0 0 0.95vw #fff;
+  transform: scale(1.04);
 }
 
 .ytaf-kid-zoom,
@@ -208,7 +211,7 @@
   left: 50%;
   top: -0.2vw;
   width: 7vw;
-  height: 1.9vw;
+  height: 1.3vw;
   margin-left: -3.5vw;
   border-radius: 0 0 1vw 1vw;
 }
@@ -302,7 +305,7 @@
   width: 21vw;
   height: 14vh;
   margin: 3vh 1vw;
-  border-radius: 1.4vw;
+  border-radius: 2.2vw;
   box-sizing: border-box;
   border: 0.4vw solid rgba(255, 255, 255, 0.85);
   cursor: pointer;
