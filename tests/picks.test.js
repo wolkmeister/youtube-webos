@@ -155,3 +155,17 @@ test('a mix takes turns, and uses whichever list has videos', () => {
   const lists = [1, 2, 3, 4].map(() => !!store.next('mix', null).list);
   assert.equal(lists.filter((x) => x).length, 2);
 });
+
+test('four at once are always different', () => {
+  const store = new PickStore(LIST);
+  store.note(home([1, 2, 3, 4, 5, 6].map((n) => tile(n))));
+  for (let i = 0; i < 20; i++) {
+    const ids = store.nextFew('feed', id(1), 4).map((p) => p.id);
+    assert.equal(new Set(ids).size, 4);
+    assert.ok(!ids.includes(id(1)));
+  }
+  const few = new PickStore(LIST);
+  few.note(home([tile(1), tile(2), tile(3)]));
+  assert.equal(few.nextFew('feed', id(1), 4).length, 2);
+  assert.deepEqual(few.nextFew('playlist', null, 4), []);
+});

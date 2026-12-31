@@ -1,15 +1,8 @@
 /** Draws the picks, the previews and the puzzles over the YouTube app. */
 import { COLORS } from './puzzles.js';
+import { PAINT, el, empty, svg } from './draw.js';
+import { PickRow } from './row.js';
 import './kid.css';
-
-const SVG = 'http://www.w3.org/2000/svg';
-
-export const PAINT = {
-  red: '#e5342b',
-  green: '#1fa84a',
-  yellow: '#ffd21f',
-  blue: '#2277e6'
-};
 
 /** Shapes in a 100 by 100 box. */
 const PATHS = {
@@ -36,24 +29,6 @@ const PATHS = {
     [26, 41]
   ].map(([x, y]) => `M${x} ${y - 21}a21 21 0 1 0 .01 0Z`)
 };
-
-function el(className, parent, tag = 'div') {
-  const node = document.createElement(tag);
-  node.className = className;
-  parent?.appendChild(node);
-  return node;
-}
-
-function svg(tag, attrs, parent) {
-  const node = document.createElementNS(SVG, tag);
-  for (const key in attrs) node.setAttribute(key, String(attrs[key]));
-  parent?.appendChild(node);
-  return node;
-}
-
-function empty(node) {
-  while (node.firstChild) node.removeChild(node.firstChild);
-}
 
 function drawShape(parent, shape, color, x, y, size) {
   const scale = size / 100;
@@ -149,8 +124,12 @@ export class KidView {
   #on;
   #focused = -1;
   #artFor = null;
+  #row;
 
-  /** @param {{ ok(): void, down(): void, color(name: string): void }} on */
+  /**
+   * @param {{ ok(): void, down(): void, color(name: string): void,
+   *   pick(place: number): void }} on
+   */
   constructor(on) {
     this.#on = on;
   }
@@ -166,6 +145,8 @@ export class KidView {
     this.#key(keys, 'M20 35h60L50 75Z', () => this.#on.down(), 'down');
     this.#key(keys, 'M32 20v60l48-30Z', () => this.#on.ok(), 'ok');
     this.#bar = el('ytaf-kid-bar', root);
+
+    this.#row = new PickRow(root, (place) => this.#on.pick(place));
 
     this.#puzzle = el('ytaf-kid-puzzle', root);
     this.#picture = el('ytaf-kid-frame', this.#puzzle);
@@ -190,6 +171,7 @@ export class KidView {
 
   #mode(name) {
     this.#build();
+    if (name !== 'row') this.#row.stop();
     this.#root.setAttribute('data-mode', name);
   }
 
@@ -229,6 +211,27 @@ export class KidView {
     this.#setArt(pick.id);
     this.#title.textContent = pick.title;
     this.#countdown(seconds);
+  }
+
+  /** Four picks, over the video when it is still playing. */
+  row(picks, { over, way }) {
+    this.#mode('row');
+    this.#root.setAttribute('data-over', over ? 'video' : 'nothing');
+    this.#countdown(0);
+    this.#row.show(picks, way);
+  }
+
+  place(at, seconds) {
+    this.#row.place(at, seconds);
+  }
+
+  /** The video under the row is over. */
+  cover() {
+    this.#root.setAttribute('data-over', 'nothing');
+  }
+
+  get rowStats() {
+    return this.#row?.stats ?? null;
   }
 
   loading(pick) {
@@ -309,6 +312,7 @@ export class KidView {
   }
 
   hide() {
+    this.#row?.stop();
     this.#root?.setAttribute('data-mode', 'off');
     if (this.#bar) this.#countdown(0);
   }

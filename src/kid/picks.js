@@ -180,10 +180,10 @@ export class PickStore {
     return [...(this.#related.get(currentId) ?? []), ...home];
   }
 
-  #from(source, currentId) {
+  #from(source, currentId, taken) {
     const list =
       source === 'playlist' ? this.#playlist : this.#suggestions(currentId);
-    const usable = list.filter((p) => p.id !== currentId);
+    const usable = list.filter((p) => p.id !== currentId && !taken.has(p.id));
     const fresh = usable.find((p) => !this.#shown.has(p.id));
     if (fresh) return fresh;
     // Every one has had a turn, so go around again.
@@ -194,20 +194,37 @@ export class PickStore {
   /**
    * @param {'feed' | 'playlist' | 'mix'} source
    * @param {string | null} currentId The video being watched, never offered
+   * @param {Set<string>} [taken] Ids that are already on the screen
    * @returns {Pick | null}
    */
-  next(source, currentId) {
+  next(source, currentId, taken = new Set()) {
     let order = [source];
     if (source === 'mix') {
       order = this.#turn++ % 2 ? ['playlist', 'feed'] : ['feed', 'playlist'];
     }
     for (const from of order) {
-      const pick = this.#from(from, currentId);
+      const pick = this.#from(from, currentId, taken);
       if (pick) {
         this.#shown.add(pick.id);
         return pick;
       }
     }
     return null;
+  }
+
+  /**
+   * Several different picks at once.
+   * @returns {Pick[]} Fewer when there aren't enough videos
+   */
+  nextFew(source, currentId, howMany) {
+    const out = [];
+    const taken = new Set();
+    while (out.length < howMany) {
+      const pick = this.next(source, currentId, taken);
+      if (!pick) break;
+      taken.add(pick.id);
+      out.push(pick);
+    }
+    return out;
   }
 }

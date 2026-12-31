@@ -15,7 +15,8 @@
   display: none;
 }
 
-/* The video itself shows through during a preview. */
+/* The video itself shows through during a preview, and above the four picks. */
+.ytaf-kid[data-mode='row'][data-over='video'],
 .ytaf-kid[data-mode='preview'] {
   background: transparent;
 }
@@ -31,6 +32,7 @@
 }
 
 [data-mode='wait'] .ytaf-kid-art,
+[data-mode='row'] .ytaf-kid-art,
 [data-mode='preview'] .ytaf-kid-art {
   display: none;
 }
@@ -48,6 +50,8 @@
   background: rgba(10, 12, 18, 0.82);
 }
 
+[data-mode='row'] .ytaf-kid-strip,
+[data-mode='row'] .ytaf-kid-bar,
 [data-mode='puzzle'] .ytaf-kid-strip,
 [data-mode='puzzle'] .ytaf-kid-bar {
   display: none;
@@ -112,6 +116,136 @@
   animation: ytaf-kid-drain linear forwards;
 }
 
+.ytaf-kid-band {
+  display: none;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 48vh;
+  background: linear-gradient(
+    to bottom,
+    rgba(10, 12, 18, 0) 0%,
+    rgba(10, 12, 18, 0.9) 30%,
+    rgba(10, 12, 18, 0.96) 100%
+  );
+}
+
+[data-mode='row'] .ytaf-kid-band {
+  display: block;
+}
+
+/* With no video under it, the row moves up to the middle. */
+[data-over='nothing'] .ytaf-kid-band {
+  bottom: 22vh;
+  background: none;
+}
+
+.ytaf-kid-row4 {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 11vh;
+  text-align: center;
+  white-space: nowrap;
+  font-size: 0;
+}
+
+.ytaf-kid-from-below {
+  animation: ytaf-kid-from-below 0.3s ease-out;
+}
+
+.ytaf-kid-from-above {
+  animation: ytaf-kid-from-above 0.3s ease-out;
+}
+
+.ytaf-kid-card {
+  position: relative;
+  display: inline-block;
+  width: 21vw;
+  height: 12.4vw;
+  margin: 0 1vw;
+  box-sizing: border-box;
+  border: 0.7vw solid;
+  border-radius: 1.4vw;
+  overflow: hidden;
+  background: #20242d;
+  cursor: pointer;
+}
+
+.ytaf-kid-at {
+  box-shadow: 0 0 0 0.5vw #fff;
+  transform: scale(1.06);
+}
+
+.ytaf-kid-zoom,
+.ytaf-kid-scene {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.ytaf-kid-zooming {
+  animation: ytaf-kid-zoom 9s ease-in-out infinite alternate;
+}
+
+.ytaf-kid-scene {
+  background-position: center;
+  background-size: cover;
+  opacity: 0;
+  transition: opacity 0.3s linear;
+}
+
+.ytaf-kid-scene-on {
+  opacity: 1;
+}
+
+/* A color button like the ones on the remote. */
+.ytaf-kid-tab {
+  position: absolute;
+  left: 50%;
+  top: -0.2vw;
+  width: 7vw;
+  height: 1.9vw;
+  margin-left: -3.5vw;
+  border-radius: 0 0 1vw 1vw;
+}
+
+.ytaf-kid-card-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0.7vw;
+}
+
+.ytaf-kid-card-bar .ytaf-kid-fill {
+  background: #fff;
+}
+
+.ytaf-kid-more {
+  position: absolute;
+  left: 50%;
+  bottom: 2vh;
+  width: 6vh;
+  height: 6vh;
+  margin-left: -3vh;
+  box-sizing: border-box;
+  padding: 1vh;
+  border-radius: 3vh;
+  background: #fff;
+  color: #10131a;
+  animation: ytaf-kid-nod 1.6s ease-in-out infinite;
+}
+
+.ytaf-kid-more svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 .ytaf-kid-puzzle {
   display: none;
 }
@@ -163,13 +297,14 @@
 }
 
 .ytaf-kid-color {
+  /* As wide as the picks and in the same places, so they read as one family. */
   display: inline-block;
-  width: 18vw;
+  width: 21vw;
   height: 14vh;
-  margin: 3vh 1.5vw;
-  border-radius: 3vh;
+  margin: 3vh 1vw;
+  border-radius: 1.4vw;
   box-sizing: border-box;
-  border: 0.8vh solid rgba(255, 255, 255, 0.85);
+  border: 0.4vw solid rgba(255, 255, 255, 0.85);
   cursor: pointer;
 }
 
@@ -204,17 +339,17 @@
 
 .ytaf-kid-menu {
   position: fixed;
-  top: 6vh;
+  top: 4vh;
   left: 14vw;
   width: 72vw;
-  height: 88vh;
+  height: 92vh;
   box-sizing: border-box;
   padding: 3vh 3vw;
   border-radius: 2vh;
   color: #fff;
   background: #14181f;
   border: 0.2vh solid #3a4250;
-  font-size: 3vh;
+  font-size: 2.9vh;
   z-index: 1150;
 }
 
@@ -226,8 +361,8 @@
 
 .ytaf-kid-row {
   position: relative;
-  height: 5.2vh;
-  line-height: 5.2vh;
+  height: 4.8vh;
+  line-height: 4.8vh;
   padding: 0 1.5vw;
   border-radius: 1vh;
   cursor: pointer;
@@ -256,8 +391,9 @@
   width: 24vw;
   height: 18vh;
   margin: 0 auto 6vh;
-  border-radius: 3vh;
-  border: 0.8vh solid rgba(255, 255, 255, 0.85);
+  box-sizing: border-box;
+  border-radius: 1.4vw;
+  border: 0.4vw solid rgba(255, 255, 255, 0.85);
 }
 
 .ytaf-kid-menu-foot {
@@ -268,6 +404,37 @@
   font-size: 2.5vh;
   line-height: 3.6vh;
   color: #b9c2d0;
+}
+
+@keyframes ytaf-kid-from-below {
+  from {
+    transform: translateY(16vh);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes ytaf-kid-from-above {
+  from {
+    transform: translateY(-16vh);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes ytaf-kid-zoom {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(1.12);
+  }
 }
 
 @keyframes ytaf-kid-drain {

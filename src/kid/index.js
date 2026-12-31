@@ -10,7 +10,7 @@ import { COLOR_NAMES, codeOf, colorOf, loadButtons } from './keys.js';
 import { KidMenu } from './menu.js';
 import { PickStore } from './picks.js';
 import { addResult, emptyProgress, readProgress } from './progress.js';
-import { makePuzzle } from './puzzles.js';
+import { COLORS, makePuzzle } from './puzzles.js';
 import { KidView } from './view.js';
 import { KIDS_PLAYLIST_ID } from './playlist.js';
 
@@ -20,7 +20,7 @@ const PLAYLIST_WAIT = 8000;
 /** After a puzzle, extra presses of a color button do nothing for a moment. */
 const COLOR_REST = 3000;
 /** Holding Down moves on at a pace that lets each picture show. */
-const REPEAT_REST = 350;
+const REPEAT_REST = 700;
 
 const storage = window.localStorage;
 const store = new PickStore(KIDS_PLAYLIST_ID);
@@ -112,6 +112,12 @@ function nextPick(currentId) {
   return store.next(from, currentId);
 }
 
+function nextFew(currentId, howMany) {
+  const from = source();
+  if (from === 'mix' && !store.playlist.length && !playlistTried) return [];
+  return store.nextFew(from, currentId, howMany);
+}
+
 /** The kids playlist is listed only by its own page, so open it to read it. */
 function loadPlaylist(moved) {
   const from = source();
@@ -133,7 +139,8 @@ function loadPlaylist(moved) {
 const view = new KidView({
   ok: () => flow.ok(),
   down: () => flow.down(),
-  color: (name) => answer(name)
+  color: (name) => answer(name),
+  pick: (place) => choose(place)
 });
 
 const flow = new Flow({
@@ -149,8 +156,12 @@ const flow = new Flow({
         : { videoId: pick.id }
     ),
   nextPick,
+  nextFew,
   loadMore: loadPlaylist,
-  makePuzzle: () => makePuzzle(configRead('kidPuzzleLevel') || progress.level),
+  makePuzzle() {
+    puzzleAt = Date.now();
+    return makePuzzle(configRead('kidPuzzleLevel') || progress.level);
+  },
   record(firstTry) {
     progress = addResult(progress, firstTry, !configRead('kidPuzzleLevel'));
     storage.setItem(PROGRESS_KEY, JSON.stringify(progress));
@@ -164,12 +175,21 @@ const menu = new KidMenu({
     storage.setItem(PROGRESS_KEY, JSON.stringify(progress));
   },
   tryPuzzle: () => flow.tryPuzzle(),
-  settings: () => window.ytaf_showOptionsPanel(true)
+  settings: () => window.ytaf_showOptionsPanel(true),
+  rowStats: () => view.rowStats,
+  shortcut: (name) => shortcuts[name]()
 });
 
 export function openKidMenu() {
-  combo.count = 0;
+  parentKeys = [];
   menu.show();
+}
+
+let shortcuts = { restart() {}, skip() {}, playlist() {} };
+
+/** ui.js holds what the color buttons did before, and the menu offers it. */
+export function setShortcuts(actions) {
+  shortcuts = actions;
 }
 
 /** Runs `start`, after a puzzle when one is due. For the other video keys. */
@@ -177,8 +197,18 @@ export const beforeVideo = (start) => flow.gate(start);
 
 let colorsRestUntil = 0;
 
+/** Picking and answering use the same buttons, so a double press could do both. */
+const PUZZLE_REST = 700;
+let puzzleAt = 0;
+
 function answer(color) {
+  if (Date.now() - puzzleAt < PUZZLE_REST) return;
   flow.answer(color);
+  colorsRestUntil = Date.now() + COLOR_REST;
+}
+
+function choose(place) {
+  flow.choose(place);
   colorsRestUntil = Date.now() + COLOR_REST;
 }
 
@@ -195,16 +225,22 @@ const KEYS = {
 
 loadButtons();
 
-/** Presses in a row, for opening the kids menu without the red button. */
-const combo = { name: '', count: 0, at: 0 };
-const COMBO_GAP = 1500;
+/**
+ * The way into the kids menu for a parent: these arrows, on any screen but a
+ * puzzle. Presses still do their usual work along the way.
+ */
+const PARENT_KEYS = ['up', 'up', 'down', 'down', 'left', 'right'];
+const PARENT_GAP = 2000;
+let parentKeys = [];
+let parentAt = 0;
 
-function inARow(name, isNext) {
+/** @returns {boolean} true when this press finished the parent's shortcut */
+function parentKey(name) {
   const now = Date.now();
-  combo.count = isNext && now - combo.at < COMBO_GAP ? combo.count + 1 : 1;
-  combo.name = name;
-  combo.at = now;
-  return combo.count;
+  if (now - parentAt > PARENT_GAP) parentKeys = [];
+  parentAt = now;
+  parentKeys = [...parentKeys, name].slice(-PARENT_KEYS.length);
+  return parentKeys.join() === PARENT_KEYS.join();
 }
 
 let lastRed = 0;
@@ -221,6 +257,39 @@ function red() {
 const isTyping = () =>
   /^(?:INPUT|TEXTAREA)$/.test(document.activeElement?.tagName ?? '');
 
+/** A press that brings up the row must not pick from it as well. */
+const OPEN_REST = 1000;
+/** While the button is held or mashed, picking waits for a pause this long. */
+const OPEN_PAUSE = 500;
+let pickingRestsUntil = 0;
+
+/**
+ * What a color button does while nothing of ours is on the screen. This is the
+ * one place that decides it.
+ * @returns {boolean} false to leave it to the shortcuts in ui.js
+ */
+function colorJob(name) {
+  if (configRead('kidDown') === 'off') {
+    if (name !== 'red') return false;
+    red();
+    return true;
+  }
+  stayInPlaylist = false;
+  flow.open();
+  pickingRestsUntil = Date.now() + OPEN_REST;
+  return true;
+}
+
+/** A color button while the row is up. */
+function colorInRow(name, evt) {
+  const now = Date.now();
+  if (now < pickingRestsUntil) {
+    pickingRestsUntil = Math.max(pickingRestsUntil, now + OPEN_PAUSE);
+    return;
+  }
+  if (!evt.repeat) choose(COLORS.indexOf(name));
+}
+
 /** @returns {boolean} true when the press was ours */
 function press(name, evt) {
   if (menu.learning) {
@@ -228,7 +297,7 @@ function press(name, evt) {
     return true;
   }
   if (menu.visible) {
-    if (name === 'red') red();
+    if (name === 'red' && !evt.repeat) red();
     else if (name) menu.key(name);
     return true;
   }
@@ -244,6 +313,21 @@ function press(name, evt) {
     return true;
   }
 
+  if (!evt.repeat && parentKey(name)) {
+    flow.cancel();
+    openKidMenu();
+    return true;
+  }
+
+  if (flow.state === 'row' && isColor) {
+    colorInRow(name, evt);
+    return true;
+  }
+
+  if (isColor && flow.state === 'loading') {
+    colorsRestUntil = Date.now() + COLOR_REST;
+    return true;
+  }
   if (isColor && Date.now() < colorsRestUntil) return true;
 
   if (flow.active) {
@@ -251,33 +335,14 @@ function press(name, evt) {
     else if (name === 'up') moveOn(() => flow.up(), evt);
     else if (name === 'ok') flow.ok();
     else if (name === 'back') return flow.cancel();
-    else if (name === 'red') {
-      flow.cancel();
-      red();
-    } else if (name === 'left' && !evt.repeat) {
-      if (inARow('left', combo.name === 'left') >= 3) {
-        flow.cancel();
-        openKidMenu();
-      }
-    }
+    else if (name === 'left') flow.move(-1);
+    else if (name === 'right') flow.move(1);
     return true;
   }
 
-  if (name === 'red') {
-    red();
-    return true;
-  }
+  if (isColor) return colorJob(name);
 
   const where = configRead('kidDown');
-  if (where === 'off' && (name === 'up' || name === 'down') && !evt.repeat) {
-    // Down belongs to YouTube, so watch for Up, Down, Up, Down, Up, Down.
-    const turned = combo.name === (name === 'up' ? 'down' : 'up');
-    if (inARow(name, turned) >= 6) {
-      openKidMenu();
-      return true;
-    }
-  }
-
   if (name !== 'down' || isTyping()) return false;
   if (where === 'all' || (where === 'watch' && onWatchPage())) {
     stayInPlaylist = false;
@@ -344,6 +409,7 @@ document.addEventListener(
 );
 
 function ended() {
+  if (configRead('kidAtEnd')) flow.ranOut();
   if (flow.active || menu.visible || !onWatchPage()) return;
   if (configRead('kidDown') === 'off' || !configRead('kidAtEnd')) return;
   stayInPlaylist = location.hash.includes(`list=${KIDS_PLAYLIST_ID}`);
@@ -357,7 +423,7 @@ document.addEventListener(
   (evt) => {
     const video = evt.target;
     if (video !== videoElement() || video.paused || video.seeking) return;
-    if (flow.active) {
+    if (flow.active && flow.state !== 'row') {
       // The first 'playing' can come before YouTube says which video it is.
       if (flow.state !== 'preview') flow.playing();
       return;

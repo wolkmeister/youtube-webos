@@ -1,14 +1,15 @@
 /**
  * What happens between pressing Down and watching a video:
  *
- *   thumb    a big picture of the pick, with a countdown
+ *   row      four picks over the video that is on, which keeps playing
+ *   thumb    or one big picture of a pick, with a countdown
  *   loading  the picture stays up while the video starts
- *   preview  the video plays with its own countdown
+ *   preview  after a big picture, the video plays with its own countdown
  *   puzzle   when one is due
  *   idle     the video plays from its beginning
  *
- * Down moves to another pick at any point before the puzzle, and Up goes back
- * to the one before. Everything this needs from the page comes in through
+ * Down moves on to other picks at any point before the puzzle, and Up goes back
+ * to the ones before. Everything this needs from the page comes in through
  * `env`, so it can be tested without one.
  */
 
@@ -17,6 +18,7 @@ const MAX_FAILURES = 3;
 const HINT_AFTER = 25000;
 const PUZZLE_LIMIT = 90000;
 const CELEBRATE = 1300;
+const IN_A_ROW = 4;
 
 /** Where a preview starts: far enough in to show what the video is about. */
 export function previewPoint(duration) {
@@ -46,6 +48,11 @@ export class Flow {
   #wasPlaying = false;
   /** @type {import('./picks.js').Pick[]} */
   #passed = [];
+  /** @type {import('./picks.js').Pick[]} */
+  #row = [];
+  /** @type {import('./picks.js').Pick[][]} */
+  #passedRows = [];
+  #at = 0;
 
   constructor(env) {
     this.#env = env;
@@ -57,6 +64,16 @@ export class Flow {
 
   get puzzle() {
     return this.#puzzle;
+  }
+
+  /** Whether the video from before is still playing under the picks. */
+  get #over() {
+    return !!this.#from && !this.#from.ended && !this.#moved;
+  }
+
+  /** The place in the row that OK would start. */
+  get place() {
+    return this.#at;
   }
 
   #clear() {
@@ -76,7 +93,10 @@ export class Flow {
     this.#moved = false;
     this.#failures = 0;
     this.#passed = [];
+    this.#passedRows = [];
+    this.#row = [];
     this.pick = null;
+    this.#wasPlaying = player.isPlaying();
     this.next();
   }
 
@@ -86,6 +106,10 @@ export class Flow {
     this.#clear();
     const token = this.#token;
     this.state = 'waiting';
+    if (this.#env.config('kidStyle') === 'four') {
+      await this.#nextRow(token);
+      return;
+    }
     this.#env.player.pause();
     if (this.pick) this.#passed.push(this.pick);
 
@@ -106,8 +130,92 @@ export class Flow {
     this.#show(pick);
   }
 
-  /** Up button: the pick before this one. */
+  async #nextRow(token) {
+    const { player, view } = this.#env;
+    if (!this.#over) player.pause();
+    if (this.#row.length) this.#passedRows.push(this.#row);
+
+    const few = () => this.#env.nextFew(this.#from?.id ?? null, IN_A_ROW);
+    let row = few();
+    if (!row.length) {
+      player.pause();
+      view.wait();
+      const more = await this.#env.loadMore(() => {
+        this.#moved = true;
+      });
+      if (token !== this.#token) return;
+      if (more) row = few();
+    }
+    if (!row.length) {
+      view.say('No videos to show yet. Open the home screen first.');
+      this.cancel();
+      return;
+    }
+    this.#showRow(row, 1);
+  }
+
+  /** @param {1 | -1} way Which way the row slides in */
+  #showRow(row, way) {
+    this.#row = row;
+    this.#at = 0;
+    this.state = 'row';
+    this.#env.view.row(row, { over: this.#over, way });
+    this.#waitForPick();
+  }
+
+  /** Starts the time for picking over. Every press in the row does this. */
+  #waitForPick() {
+    this.#clear();
+    // After a video ended there is nothing to go back to, so one has to start.
+    const starts =
+      !!this.#from?.ended || this.#env.config('kidRowEnd') === 'start';
+    const seconds = this.#env.config('kidRowTime');
+    this.#env.view.place(this.#at, starts ? seconds : 0);
+    this.#timer = this.#env.setTimeout(() => {
+      if (starts) this.choose(this.#at);
+      else this.cancel();
+    }, seconds * 1000);
+  }
+
+  /** Starts one of the four, by its place from the left. */
+  choose(place) {
+    if (this.state !== 'row' || !this.#row[place]) return;
+    this.pick = this.#row[place];
+    this.#full = true;
+    this.#start();
+  }
+
+  /**
+   * Arrow keys in the row.
+   * @returns {boolean} false at the end of the row
+   */
+  move(step) {
+    if (this.state !== 'row') return false;
+    const to = this.#at + step;
+    const inside = to >= 0 && to < this.#row.length;
+    if (inside) this.#at = to;
+    this.#waitForPick();
+    return inside;
+  }
+
+  /** The video under the picks ran out. */
+  ranOut() {
+    if (this.state !== 'row' || !this.#over) return;
+    this.#from.ended = true;
+    this.#env.player.pause();
+    this.#env.view.cover();
+    this.#waitForPick();
+  }
+
+  /** Up button: what was shown before this. */
   up() {
+    if (
+      this.state === 'row' ||
+      (this.state === 'loading' && this.#row.length)
+    ) {
+      if (this.#passedRows.length) this.#showRow(this.#passedRows.pop(), -1);
+      return;
+    }
     if (!this.active || this.state === 'puzzle' || !this.#passed.length) return;
     this.#clear();
     this.#env.player.pause();
@@ -131,7 +239,8 @@ export class Flow {
 
   /** OK button: play this one now. */
   ok() {
-    if (this.state === 'thumb') {
+    if (this.state === 'row') this.choose(this.#at);
+    else if (this.state === 'thumb') {
       this.#full = true;
       this.#start();
     } else if (this.state === 'loading') this.#full = true;
@@ -141,6 +250,7 @@ export class Flow {
   #start() {
     this.#clear();
     const { player, view } = this.#env;
+    if (this.#over) this.#from.time = player.time();
     this.state = 'loading';
     this.#moved = true;
     view.loading(this.pick);
@@ -167,6 +277,12 @@ export class Flow {
     const id = player.id();
 
     if (this.state === 'idle') {
+      this.#fromTheTop(id);
+      return;
+    }
+    if (this.state === 'row' && this.#over) {
+      // YouTube may have moved on to another video under the row.
+      if (id) this.#from.id = id;
       this.#fromTheTop(id);
       return;
     }
@@ -308,11 +424,13 @@ export class Flow {
   cancel() {
     const from = this.#from;
     const moved = this.#moved;
+    const untouched = this.state === 'row' && this.#over;
     this.#clear();
     this.#puzzle = null;
     this.#afterPuzzle = null;
     this.state = 'idle';
     this.#env.view.hide();
+    if (untouched) return true;
 
     if (from && !from.ended) {
       if (moved && this.#env.player.id() !== from.id) {

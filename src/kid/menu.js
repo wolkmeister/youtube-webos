@@ -3,12 +3,23 @@ import { configRead, configWrite } from '../config.js';
 import { KID_SETTINGS, stepValue, valueLabel } from './settings.js';
 import { LEVELS } from './puzzles.js';
 import { COLOR_NAMES, canLearn, saveButtons } from './keys.js';
-import { PAINT } from './view.js';
+import { PAINT } from './draw.js';
+
+/** What green, yellow and blue do when the colors aren't used for picks. */
+const SHORTCUTS = [
+  ['restart', 'Start this video over'],
+  ['skip', 'Play something from the home screen'],
+  ['playlist', 'Play our kids playlist']
+];
+
+/** Rows on the screen at once. */
+const PAGE = 13;
 
 export class KidMenu {
   #root = null;
   #rows = [];
   #foot;
+  #title;
   #at = 0;
   #sure = false;
   #on;
@@ -22,7 +33,8 @@ export class KidMenu {
 
   /**
    * @param {{ progress(): object, reset(): void, tryPuzzle(): void,
-   *   settings(): void }} on
+   *   settings(): void, rowStats(): object | null,
+   *   shortcut(name: string): void }} on
    */
   constructor(on) {
     this.#on = on;
@@ -41,12 +53,12 @@ export class KidMenu {
     root.className = 'ytaf-kid-menu';
     const title = document.createElement('div');
     title.className = 'ytaf-kid-menu-title';
-    title.textContent = 'Kids menu';
+    this.#title = title;
     root.appendChild(title);
     this.#list = document.createElement('div');
     root.appendChild(this.#list);
 
-    const add = (label, act, value) => {
+    const add = (label, act, value, onlyFor) => {
       const row = document.createElement('div');
       row.className = 'ytaf-kid-row';
       row.textContent = label;
@@ -59,9 +71,16 @@ export class KidMenu {
         act(1);
       });
       this.#list.appendChild(row);
-      this.#rows.push({ row, right, act, value });
+      this.#rows.push({ row, right, act, value, onlyFor });
     };
 
+    for (const [name, label] of SHORTCUTS) {
+      add(label, (step) => {
+        if (step < 0) return;
+        this.hide();
+        this.#on.shortcut(name);
+      });
+    }
     for (const setting of KID_SETTINGS) {
       add(
         setting.label,
@@ -70,7 +89,8 @@ export class KidMenu {
           configWrite(setting.key, stepValue(setting, now, step));
           this.#refresh();
         },
-        () => valueLabel(setting, configRead(setting.key))
+        () => valueLabel(setting, configRead(setting.key)),
+        setting.onlyFor
       );
     }
     add('Try a puzzle now', (step) => {
@@ -113,8 +133,23 @@ export class KidMenu {
     this.#root = root;
   }
 
+  /** Some rows belong to one of the two ways of picking. */
+  #fits(i) {
+    const { onlyFor } = this.#rows[i];
+    return !onlyFor || onlyFor === configRead('kidStyle');
+  }
+
   #refresh() {
+    const open = this.#rows.map((_, i) => i).filter((i) => this.#fits(i));
+    const at = open.indexOf(this.#at);
+    const top = Math.min(
+      Math.max(0, at - Math.floor(PAGE / 2)),
+      Math.max(0, open.length - PAGE)
+    );
+    const page = open.slice(top, top + PAGE);
+    this.#title.textContent = `Kids menu (${at + 1} of ${open.length})`;
     this.#rows.forEach(({ row, right, value }, i) => {
+      row.style.display = page.includes(i) ? 'block' : 'none';
       right.textContent = value ? value() : '';
       row.className =
         i === this.#at ? 'ytaf-kid-row ytaf-kid-row-on' : 'ytaf-kid-row';
@@ -124,11 +159,18 @@ export class KidMenu {
       `Puzzle level ${level} of ${LEVELS.length} (${LEVELS[level - 1]}). ` +
       `${solved} solved, ${first} on the first press. ` +
       'Left and Right change a setting, and Back closes this menu. ' +
-      (configRead('kidDown') === 'off'
-        ? 'Red opens it, and so do Up and Down in turn, three times each.'
-        : 'Red opens it, and so does Down, then Left three times.');
+      'To open it: Up, Up, Down, Down, Left, Right.' +
+      this.#rowReport();
     this.#list.style.display = 'block';
     this.#lesson.style.display = 'none';
+  }
+
+  /** Tells how the last row of picks went on this TV. */
+  #rowReport() {
+    const stats = this.#on.rowStats();
+    if (!stats?.wanted) return '';
+    const speed = stats.speed ? `, ${stats.speed} frames a second` : '';
+    return ` Last row: ${stats.loaded} of ${stats.wanted} scenes${speed}.`;
   }
 
   /** Asks for one color button after another. */
@@ -170,7 +212,10 @@ export class KidMenu {
 
   #move(to) {
     if (to !== this.#at) this.#sure = false;
-    this.#at = (to + this.#rows.length) % this.#rows.length;
+    const step = to < this.#at ? -1 : 1;
+    const wrap = (i) => (i + this.#rows.length) % this.#rows.length;
+    this.#at = wrap(to);
+    while (!this.#fits(this.#at)) this.#at = wrap(this.#at + step);
     this.#refresh();
   }
 

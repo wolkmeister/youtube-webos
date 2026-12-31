@@ -9,7 +9,7 @@ import {
 import './ui.css';
 import { requireElement, getPlayer } from './player_api/helpers';
 import { playHomeFeedVideo, playNextInPlaylist } from './kid-keys';
-import { beforeVideo, openKidMenu } from './kid';
+import { beforeVideo, openKidMenu, setShortcuts } from './kid';
 import { colorOf } from './kid/keys.js';
 
 // We handle key events ourselves.
@@ -229,6 +229,12 @@ function restartVideo() {
   console.info('[restart] video restarted');
 }
 
+setShortcuts({
+  restart: restartVideo,
+  skip: playHomeFeedVideo,
+  playlist: playNextInPlaylist
+});
+
 const eventHandler = (evt) => {
   console.debug(
     'Key event:',
@@ -239,6 +245,7 @@ const eventHandler = (evt) => {
   );
 
   const color = colorOf(evt);
+  // The kid module takes these keys for its picks unless that is turned off.
   const actions = {
     // The kids menu, which leads to the settings. Closes them if they're open.
     red: () => (optionsPanelVisible ? showOptionsPanel(false) : openKidMenu()),
@@ -414,9 +421,5 @@ applyUIFixes();
 initHideLogo();
 
 setTimeout(() => {
-  showNotification(
-    'Kids menu: press [RED], or Down and then Left three times',
-    5000,
-    'red'
-  );
+  showNotification('Kids menu: Up, Up, Down, Down, Left, Right', 5000, 'red');
 });
